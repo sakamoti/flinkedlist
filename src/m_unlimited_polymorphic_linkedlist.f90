@@ -102,14 +102,7 @@ module m_unlimited_polymorphic_linkedlist
       class(node_operator_type),intent(inout) :: self
       class(list_type),intent(in),target :: list
       self%parent=>list
-      call self%head()
-      if(associated(list%head))then
-        self%pos%nxt=>list%head%nxt
-        self%pos%bef=>list%head%bef
-      else
-        self%pos%nxt=>null()
-        self%pos%bef=>null()
-      endif
+      call self%head() ! `pos` is null if the list is empty
     end subroutine
     !--------------------------------
     impure elemental subroutine node_operator_type_head(self)
@@ -281,8 +274,9 @@ module m_unlimited_polymorphic_linkedlist
         else
           !append
           add%nxt=>addloc%pos%nxt
-          addloc%pos%nxt=>add      !addloc pointer is changed
           add%bef=>addloc%pos
+          if(associated(add%nxt)) add%nxt%bef=>add
+          addloc%pos%nxt=>add      !addloc pointer is changed
         endif
       else
         !add data to the head position
@@ -383,15 +377,10 @@ module m_unlimited_polymorphic_linkedlist
         if(associated(bef))then
           bef%nxt=>nxt
         else
-          nxt%bef => null()
           ! head pointer needs to be fix
           plist%head=>nxt
         endif
-        if(associated(nxt))then
-          nxt%bef=>bef
-        else
-          bef%nxt => null()
-        endif
+        if(associated(nxt)) nxt%bef=>bef
         deallocate(delnode%pos)
         delnode%pos=>nxt
       endif

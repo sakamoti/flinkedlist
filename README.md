@@ -51,3 +51,14 @@ Please check these codes.
 - Usage of `m_linkedlist.f90`
   - `test/test_m_linkedlist.f90`
   - `test/m_linkedlist_node_definition.f90`
+
+## NOTES
+- `m_linkedlist.f90`
+  - Nodes are not deallocated automatically. Call `clear` before a list goes out of scope.
+  - Nodes taken by `pop_head` or `pop_tail` must be deallocated by the caller.
+  - `b = a` copies all nodes. Use `call b%extend(a)` to move them without copying.
+  - Do not return a list from a function, since nodes of the function result can not be deallocated. Use an argument of a subroutine instead.
+- `m_unlimited_polymorphic_linkedlist.f90`
+  - Elements are deallocated automatically.
+  - `listarray` returns copies of the elements. Use `listarray_ptr` to change or delete the elements in the list.
+  - A list can be an element of another list, but a user defined type which has a list as its component can not.

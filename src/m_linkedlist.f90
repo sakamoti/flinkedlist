@@ -11,6 +11,10 @@ module m_linkedlist
     end type
 
     type :: list_t
+        !! doubly linked list of nodes which extend `node_t`
+        !!
+        !! @note
+        !! Nodes are not deallocated automatically. Call `clear` before a list goes out of scope.
         integer(int64),private :: n_elements = 0
         class(node_t),pointer,private :: head => null()
         class(node_t),pointer,private :: tail => null()
@@ -23,6 +27,8 @@ module m_linkedlist
         procedure,private :: get_node_ptr => list_t_get_node_ptr
         procedure,private :: get_node_allocatable => list_t_get_node_allocatable
         procedure,non_overridable,private :: nullify => list_t_nullify
+        procedure,non_overridable,private :: unlink => list_t_unlink
+        procedure,non_overridable,private :: copy => list_t_copy
         ! public procedures
         procedure,non_overridable,public :: entries => get_the_numver_of_entries
         procedure,non_overridable,public :: pop_tail => list_t_pop_tail
@@ -37,6 +43,7 @@ module m_linkedlist
         procedure,non_overridable,public :: next => list_t_next_node
         procedure,non_overridable,public :: before => list_t_before_node
         procedure,non_overridable,public :: is_current_node_null => list_t_is_current_node_null
+        generic,public :: assignment(=) => copy ! deep copy
         generic,public :: get_nodeclass => get_node_ptr, get_node_allocatable
         generic,public :: get_current_nodeclass => get_current_node_ptr, get_current_node_allocatable 
     end type
@@ -49,41 +56,60 @@ module m_linkedlist
     end function
 
     subroutine list_t_pop_tail(self, node_ptr)
+        !! take the last node out of the list. `node_ptr` is null if the list is empty.
+        !! The node must be deallocated by the caller.
         class(list_t), intent(inout) :: self
         class(node_t), pointer :: node_ptr
-        if(self%entries()>1)then
-            call self%set_current_node_to_tail()
-            call self%get_current_nodeclass(node_ptr)
-            self%tail%bef%nxt => null()
-            self%tail => node_ptr%bef
-            self%n_elements = self%n_elements -1
-        else if(self%entries()==1)then
-            call self%set_current_node_to_tail()
-            call self%get_current_nodeclass(node_ptr)
-            self%n_elements = self%n_elements - 1
-        end if
-        if(self%entries()==0)then
-            call self%nullify()
-        end if
+        node_ptr => self%tail
+        if(associated(node_ptr)) call self%unlink(node_ptr)
     end subroutine
 
     subroutine list_t_pop_head(self, node_ptr)
+        !! take the first node out of the list. `node_ptr` is null if the list is empty.
+        !! The node must be deallocated by the caller.
         class(list_t), intent(inout) :: self
         class(node_t), pointer :: node_ptr
-        if(self%entries()>1)then
-            call self%set_current_node_to_head()
-            call self%get_current_nodeclass(node_ptr)
-            self%head%nxt%bef => null()
+        node_ptr => self%head
+        if(associated(node_ptr)) call self%unlink(node_ptr)
+    end subroutine
+
+    subroutine list_t_unlink(self, node_ptr)
+        !! detach a node from the list without deallocating it.
+        !! The current node moves to the next one if it is detached.
+        class(list_t), intent(inout) :: self
+        class(node_t), pointer, intent(in) :: node_ptr
+        if(associated(self%current_node, node_ptr)) self%current_node => node_ptr%nxt
+        if(associated(node_ptr%bef))then
+            node_ptr%bef%nxt => node_ptr%nxt
+        else
             self%head => node_ptr%nxt
-            self%n_elements = self%n_elements -1
-        else if(self%entries()==1)then
-            call self%set_current_node_to_head()
-            call self%get_current_nodeclass(node_ptr)
-            self%n_elements = self%n_elements -1
         end if
-        if(self%entries()==0)then
-            call self%nullify()
+        if(associated(node_ptr%nxt))then
+            node_ptr%nxt%bef => node_ptr%bef
+        else
+            self%tail => node_ptr%bef
         end if
+        node_ptr%nxt => null()
+        node_ptr%bef => null()
+        self%n_elements = self%n_elements - 1
+    end subroutine
+
+    subroutine list_t_copy(left, right)
+        !! copy all nodes. The nodes which `left` has are deallocated.
+        class(list_t), intent(inout) :: left
+        type(list_t), intent(in) :: right
+        type(list_t) :: copied
+        class(node_t), pointer :: node_ptr
+        ! copy before `clear`, since `left` and `right` may be the same list
+        node_ptr => right%head
+        do while(associated(node_ptr))
+            call copied%append(node_ptr)
+            node_ptr => node_ptr%nxt
+        end do
+        call left%clear()
+        left%head => copied%head
+        left%tail => copied%tail
+        left%n_elements = copied%n_elements
     end subroutine
 
     subroutine list_t_append(self, node)
@@ -112,6 +138,10 @@ module m_linkedlist
         if(extend_list%entries()==0)then
             return
         endif
+        if(associated(self%head, extend_list%head))then
+            write(self%warning_output_unit,'("EXTEND WARNING :: a list can not be extended by itself")')
+            return
+        end if
         if(self%entries()==0)then
             self%head => extend_list%head
             self%tail => extend_list%tail
@@ -188,44 +218,30 @@ module m_linkedlist
         if(loc<=0 .or. self%n_elements < loc)then
             write(self%warning_output_unit,'("DELETE WARNING :: index[",i0,"] is out of range[",i0,"]")') loc,self%n_elements
             return
-        else if(loc==1.and.self%n_elements>1)then
-            node_ptr => self%head
-            self%head => node_ptr%nxt
-            self%head%bef => null()
-            deallocate(node_ptr)
-            self%n_elements = self%n_elements - 1
-            return
-        else if(self%n_elements==1)then
-            node_ptr => self%head
-            self%head => null()
-            self%tail => null()
-            deallocate(node_ptr)
-            self%n_elements = self%n_elements - 1
-            return
-        else if(self%n_elements==loc)then
-            node_ptr => self%tail
-            self%tail => node_ptr%bef
-            self%tail%nxt => null()
-            deallocate(node_ptr)
-            self%n_elements = self%n_elements - 1
-            return
         end if
-        !
-        node_ptr => self%head
-        do i=2,loc
-            node_ptr => node_ptr%nxt
-        end do
-        node_ptr%bef%nxt => node_ptr%nxt
-        node_ptr%nxt%bef => node_ptr%bef
+        if(loc==self%n_elements)then
+            node_ptr => self%tail
+        else
+            node_ptr => self%head
+            do i=2,loc
+                node_ptr => node_ptr%nxt
+            end do
+        end if
+        call self%unlink(node_ptr)
         deallocate(node_ptr)
-        self%n_elements = self%n_elements - 1
     end subroutine
 
     subroutine list_t_get_node_ptr(self, loc, node_ptr)
+        !! `node_ptr` is null if `loc` is out of range
         class(list_t),intent(inout) :: self
         integer,intent(in) :: loc
         class(node_t),pointer,intent(inout) :: node_ptr
         integer :: i
+        node_ptr => null()
+        if(loc<=0 .or. self%n_elements < loc)then
+            write(self%warning_output_unit,'("GET WARNING :: index[",i0,"] is out of range[",i0,"]")') loc,self%n_elements
+            return
+        end if
         node_ptr => self%head
         do i=2,loc
             node_ptr => node_ptr%nxt
@@ -233,17 +249,14 @@ module m_linkedlist
     end subroutine
 
     subroutine list_t_get_node_allocatable(self, loc, node_allocatable)
+        !! `node_allocatable` is not allocated if `loc` is out of range
         class(list_t),intent(inout) :: self
         integer,intent(in) :: loc
         class(node_t),allocatable,intent(inout) :: node_allocatable
         class(node_t),pointer :: node_ptr
-        integer :: i
-        node_ptr => self%head
-        do i=2,loc
-            node_ptr => node_ptr%nxt
-        end do
         if(allocated(node_allocatable)) deallocate(node_allocatable)
-        allocate(node_allocatable, source = node_ptr)
+        call self%get_nodeclass(loc, node_ptr)
+        if(associated(node_ptr)) allocate(node_allocatable, source = node_ptr)
     end subroutine
 
     subroutine list_t_set_current_node_to_head(self)
@@ -261,6 +274,7 @@ module m_linkedlist
         integer,intent(out),optional :: status
         integer :: i_status
         if(.not.associated(self%current_node))then
+          if(present(status)) status = 1
           return
         end if
         if(associated(self%current_node%nxt))then
@@ -280,6 +294,7 @@ module m_linkedlist
         integer,intent(out),optional :: status
         integer :: i_status
         if(.not.associated(self%current_node))then
+          if(present(status)) status = 1
           return
         end if
         if(associated(self%current_node%bef))then

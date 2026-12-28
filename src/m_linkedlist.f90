@@ -91,12 +91,14 @@ module m_linkedlist
         class(node_t),intent(in) :: node
         class(node_t),pointer :: node_copy
         allocate(node_copy,source=node)
+        ! `node` may be a copy of a node in a list, so that its links must be reset
+        node_copy%nxt => null()
+        node_copy%bef => null()
         ! add data to the tail position
         if(.not.associated(self%tail))then
             self%head => node_copy
             self%tail => node_copy
         else
-            node_copy%nxt => null()
             node_copy%bef => self%tail
             self%tail%nxt => node_copy
             self%tail => node_copy
@@ -115,8 +117,10 @@ module m_linkedlist
             self%tail => extend_list%tail
         else
             self%tail%nxt => extend_list%head
+            extend_list%head%bef => self%tail
             self%tail => extend_list%tail
         end if
+        self%n_elements = self%n_elements + extend_list%n_elements
         call extend_list%nullify()
     end subroutine
 

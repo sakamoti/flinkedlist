@@ -21,6 +21,16 @@ module polymorphic_regression_types
     integer :: null_reason=0
   end type
 
+  type :: watcher_type
+    !! the finalizer uses a list
+    type(list_type),pointer :: list=>null()
+    integer :: action=0
+    contains
+      final :: watcher_final
+  end type
+  integer,parameter :: action_none=0,action_count=1,action_delete_head=2,action_get_alloc=3
+  integer :: n_elements=0
+
   contains
     recursive subroutine show_inner_list(obj,passdata,fid)
       class(*),intent(in) :: obj
@@ -57,6 +67,46 @@ module polymorphic_regression_types
       call inner%sort(is_larger)
       is_larger_with_inner_sort=is_larger(one,two)
     end function
+
+    recursive subroutine watcher_final(self)
+      type(watcher_type),intent(inout) :: self
+      type(node_operator_type) :: node
+      class(*),allocatable :: var
+      select case(self%action)
+      case(action_count)
+        n_elements=self%list%count()
+        call self%list%showall()
+      case(action_delete_head)
+        call node%init(self%list)
+        call self%list%delete(node)
+      case(action_get_alloc)
+        n_elements=self%list%count()
+        call node%init(self%list)
+        call node%get_alloc(var)
+      end select
+    end subroutine
+
+    subroutine show_with_passdata(obj,passdata,fid)
+      class(*),intent(in) :: obj
+      class(*),intent(in),optional :: passdata
+      integer,intent(in),optional :: fid
+      if(.not.present(passdata))then
+        write(fid,*)"no passdata"
+        return
+      end if
+      select type(passdata)
+      type is(integer)
+        write(fid,'(a,i0)')"passdata=",passdata
+      end select
+    end subroutine
+
+    logical function compare_by_passdata(one,two,passdata)
+      class(*),intent(in) :: one,two
+      class(*),intent(in),optional :: passdata
+      compare_by_passdata=is_larger(one,two)
+      if(present(passdata))compare_by_passdata=.not.compare_by_passdata
+    end function
+
 end module
 
 program test_m_unlimited_polymorphic_linkedlist_regression
@@ -89,6 +139,25 @@ program test_m_unlimited_polymorphic_linkedlist_regression
   call sort_nested_list()
   call finalize_arrays()
   call show_floating_points()
+  call delete_by_operator_of_another_list()
+  call delete_element_twice()
+  call append_by_uninitialized_operator()
+  call append_by_copied_element()
+  call show_no_element()
+  call move_after_deleting_only_element()
+  call reset_assigned_list()
+  call append_empty_ucs4_string()
+  call sort_with_passdata()
+  call show_contents()
+  call show_with_additional_data()
+  call move_from_deleted_element(.true.)
+  call move_from_deleted_element(.false.)
+  call delete_by_uninitialized_operator()
+  call assign_element_to_whole_array()
+  call use_list_in_finalizer()
+  call delete_next_element_in_finalizer()
+  call get_alloc_in_finalizer()
+  call get_alloc_from_list_in_same_variable()
   write(output_unit,*) "test_m_unlimited_polymorphic_linkedlist_regression: all tests passed"
 
   contains
@@ -477,13 +546,18 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine finalize_arrays()
       !! elements must be deallocated for each rank. This is detected as a memory leak
-      type(list_type) :: a1(2),a2(2,2),a3(1,2,1),a7(1,1,1,1,1,1,2)
+      type(list_type) :: a1(2),a2(2,2),a3(1,1,2),a4(1,1,1,2),a5(1,1,1,1,2),a6(1,1,1,1,1,2),a7(1,1,1,1,1,1,2)
+      type(list_type) :: a15(1,1,1,1,1,1,1,1,1,1,1,1,1,1,2) ! this uses the procedures of all lower ranks
       type(list_type),allocatable :: b2(:,:)
       allocate(b2(2,2))
       call a1(2)%append(1)
       call a2(1,2)%append(1)
-      call a3(1,2,1)%append(1)
+      call a3(1,1,2)%append(1)
+      call a4(1,1,1,2)%append(1)
+      call a5(1,1,1,1,2)%append(1)
+      call a6(1,1,1,1,1,2)%append(1)
       call a7(1,1,1,1,1,1,2)%append(1)
+      call a15(1,1,1,1,1,1,1,1,1,1,1,1,1,1,2)%append(1)
       call b2(2,1)%append(1)
       call b2(2,2)%append(1)
       call b2%delall()
@@ -498,6 +572,294 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       call list%append((1.0_real32,2.0_real32))
       call list%append((1.0_real64,2.0_real64))
       if(count_lines(list)/=4)call fail("showall: floating point")
+    end subroutine
+
+    subroutine delete_by_operator_of_another_list()
+      type(list_type),target :: list,other
+      type(node_operator_type) :: node
+      call fill(list,[1,2])
+      call fill(other,[3,4])
+      call node%init(other)
+      call list%delete(node)
+      call check(list,[1,2],"delete: operator of another list")
+      call check(other,[3,4],"delete: list which the operator points")
+    end subroutine
+
+    subroutine delete_element_twice()
+      type(list_type),target :: list
+      type(node_operator_type) :: node,other
+      call fill(list,[1,2,3])
+      call node%init(list)
+      call other%init(list)
+      call list%delete(node)
+      call list%delete(other)
+      call check(list,[2,3],"delete: element already deleted")
+    end subroutine
+
+    subroutine move_from_deleted_element(is_tail)
+      logical,intent(in) :: is_tail
+      type(list_type),target :: list
+      type(node_operator_type) :: node,other
+      call fill(list,[1,2,3])
+      call node%init(list)
+      call other%init(list)
+      call list%delete(node)
+      if(is_tail)then
+        call other%tail()
+        if(value_of(other)/=3)call fail("tail: element already deleted")
+      else
+        call other%prev()
+        if(.not.is_null(other))call fail("prev: element already deleted")
+      end if
+    end subroutine
+
+    subroutine append_by_uninitialized_operator()
+      type(list_type),target :: list
+      type(node_operator_type) :: node
+      call fill(list,[1])
+      call list%append(2,addloc=node)
+      call check(list,[1],"append: operator is not initialized")
+    end subroutine
+
+    subroutine append_by_copied_element()
+      type(list_type),target :: list
+      type(node_operator_type),allocatable :: array(:)
+      call fill(list,[1])
+      array=list%listarray()
+      call list%delall()
+      call list%append(2,addloc=array(1))
+      call check(list,[integer ::],"append: copy as addloc of an empty list")
+    end subroutine
+
+    subroutine show_no_element()
+      type(list_type),target :: list
+      type(node_operator_type) :: node
+      call node%init(list)
+      call node%show()
+    end subroutine
+
+    subroutine move_after_deleting_only_element()
+      type(list_type),target :: list
+      type(node_operator_type) :: node
+      call fill(list,[1])
+      call node%init(list)
+      call list%delete(node)
+      call fill(list,[2,3])
+      call node%next()
+      if(value_of(node)/=2)call fail("next: after the only element was deleted")
+    end subroutine
+
+    subroutine reset_assigned_list()
+      type(list_type),target :: list,other
+      type(node_operator_type) :: node
+      call fill(list,[1,2])
+      other=list
+      call node%init(other)
+      call reset(other)
+      if(.not.is_null(node))call fail("assigned list: element was deleted by intent(out)")
+    end subroutine
+
+    subroutine reset(list)
+      type(list_type),intent(out) :: list
+      if(list%count()/=0)call fail("reset")
+    end subroutine
+
+    subroutine append_empty_ucs4_string()
+      integer,parameter :: ucs4=selected_char_kind("ISO_10646")
+      type(list_type),target :: list
+      type(node_operator_type) :: node
+      class(*),allocatable :: var
+      character(kind=ucs4,len=3) :: line
+      line=ucs4_"   "
+      call list%append(trim(line))
+      call node%init(list)
+      call node%get_alloc(var)
+      if(.not.allocated(var))call fail("empty UCS-4 string")
+    end subroutine
+
+    subroutine sort_with_passdata()
+      type(list_type),target :: list
+      call fill(list,[2,3,1])
+      call list%sort(compare_by_passdata)
+      call check(list,[1,2,3],"sort: without passdata")
+      call list%sort(compare_by_passdata,1)
+      call check(list,[3,2,1],"sort: with passdata")
+    end subroutine
+
+    subroutine show_contents()
+      type(list_type),target :: list
+      character(len=80),parameter :: expected(12)=[character(len=80) :: &
+        " Item 12/12;   1", " Item 11/12;   2", " Item 10/12;   3", " Item 9/12;   4", &
+        " Item 8/12;   T", " Item 7/12;   abc", " Item 6/12;   1.50000000", " Item 5/12;   2.5000000000000000", &
+        " Item 4/12;   3.50000000000000000000000000000000000", " Item 3/12;   (1.00000000,2.00000000)", &
+        " Item 2/12;   (3.0000000000000000,4.0000000000000000)", " Item 1/12;   unrecognised item"]
+      character(len=80) :: line
+      type :: other_type
+        integer :: i=0
+      end type
+      integer :: unit,i,istat
+      call list%append(other_type())
+      call list%append((3.0_real64,4.0_real64))
+      call list%append((1.0_real32,2.0_real32))
+      call list%append(3.5_real128)
+      call list%append(2.5_real64)
+      call list%append(1.5_real32)
+      call list%append("abc")
+      call list%append(.true.)
+      call list%append(4_int64)
+      call list%append(3_int32)
+      call list%append(2_int16)
+      call list%append(1_int8)
+      open(newunit=unit,status="scratch",action="readwrite")
+      call list%showall(fid=unit)
+      rewind(unit)
+      do i=1,12
+        read(unit,"(a)",iostat=istat)line
+        if(istat/=0)call fail("showall: too few lines")
+        if(squeeze(line)/=squeeze(expected(i)))call fail("showall: got '"//trim(line)//"', expected '"//trim(expected(i))//"'")
+      end do
+      close(unit)
+    end subroutine
+
+    subroutine show_with_additional_data()
+      type(list_type),target :: list,inner
+      type(node_operator_type) :: node
+      character(len=80) :: line
+      integer :: unit
+      call list%append(inner) ! not an intrinsic type, so that showproc is called
+      open(newunit=unit,status="scratch",action="readwrite")
+      call list%showall(showproc=show_with_passdata,passdata=5,fid=unit)
+      call node%init(list)
+      call node%show(showproc=show_with_passdata,passdata=6,fid=unit)
+      rewind(unit)
+      read(unit,"(a)")line
+      if(index(line,"passdata=5")==0)call fail("showall: passdata")
+      read(unit,"(a)")line
+      if(index(line,"passdata=6")==0)call fail("show: passdata")
+      close(unit)
+    end subroutine
+
+    function squeeze(line)result(res)
+      character(len=*),intent(in) :: line
+      character(len=len(line)) :: res
+      integer :: i,n
+      res=" "
+      n=0
+      do i=1,len(line)
+        if(line(i:i)==" ")cycle
+        n=n+1
+        res(n:n)=line(i:i)
+      end do
+    end function
+
+    subroutine delete_by_uninitialized_operator()
+      type(list_type),target :: list
+      type(node_operator_type) :: node
+      call fill(list,[1])
+      call list%delete(node)
+      call check(list,[1],"delete: operator is not initialized")
+    end subroutine
+
+    subroutine assign_element_to_whole_array()
+      !! the right side is also one of the elements which are assigned
+      type(list_type) :: lists(3)
+      integer :: i
+      call fill(lists(1),[1])
+      call fill(lists(2),[2,3])
+      lists=lists(2)
+      do i=1,3
+        call check(lists(i),[2,3],"assignment: an element to the whole array")
+      end do
+      lists(1)=lists(1)
+      call check(lists(1),[2,3],"assignment: a list to itself")
+    end subroutine
+
+    subroutine use_list_in_finalizer()
+      !! the list must be empty when the finalizers of its elements are called by `delall`
+      type(list_type),target :: list
+      type(watcher_type) :: element
+      call list%append(0)
+      element%list=>list
+      element%action=action_count
+      call list%append(element)
+      element%action=action_none
+      call list%append(0)
+      n_elements=-1
+      call list%delall()
+      if(n_elements/=0)call fail("delall: list in a finalizer")
+    end subroutine
+
+    subroutine delete_next_element_in_finalizer()
+      type(list_type),target :: list
+      type(node_operator_type) :: node
+      type(watcher_type) :: element
+      call fill(list,[2,3])
+      element%list=>list
+      element%action=action_delete_head
+      call list%append(element)
+      element%action=action_none
+      call node%init(list)
+      call list%delete(node) ! the finalizer deletes `2`, which is the new head
+      call check(list,[3],"delete: next element is deleted in a finalizer")
+      if(.not.is_null(node))call fail("delete: next element was deleted in a finalizer")
+      call node%head()
+      if(value_of(node)/=3)call fail("delete: head after a finalizer")
+    end subroutine
+
+    subroutine get_alloc_in_finalizer()
+      !! the finalizer of the old value calls `get_alloc`, too. This needs `-fcheck=all` to be detected
+      type(list_type),target :: list,other
+      type(node_operator_type) :: node
+      type(watcher_type) :: element
+      class(*),allocatable :: var
+      call fill(list,[1])
+      call fill(other,[2])
+      element%list=>other
+      element%action=action_get_alloc
+      allocate(var,source=element)
+      element%action=action_none
+      n_elements=-1
+      call node%init(list)
+      call node%get_alloc(var)
+      if(n_elements/=1)call fail("get_alloc: finalizer of the old value")
+      select type(var)
+      type is(integer)
+        if(var/=1)call fail("get_alloc: value")
+      class default
+        call fail("get_alloc: type")
+      end select
+    end subroutine
+
+    subroutine get_alloc_from_list_in_same_variable()
+      !! the variable for the result has the list which the operator points to
+      type(list_type),target :: list,inner
+      type(node_operator_type) :: node
+      class(*),allocatable,target :: var
+      call fill(inner,[7,8])
+      call list%append(inner)
+      call node%init(list)
+      call node%get_alloc(var)
+      select type(var)
+      class is(list_type)
+        call node%init(var)
+      class default
+        call fail("get_alloc: list")
+      end select
+      call node%get_alloc(var)
+      select type(var)
+      type is(integer)
+        if(var/=7)call fail("get_alloc: element of the list in the same variable")
+      class default
+        call fail("get_alloc: type of the element of the list in the same variable")
+      end select
+      ! a list is replaced with nothing
+      call list%delall()
+      call list%append(inner)
+      call node%init(list)
+      call node%get_alloc(var)
+      call list%delall()
+      call node%get_alloc(var)
+      if(allocated(var))call fail("get_alloc: list must be deallocated if there is no element")
     end subroutine
 
     integer function length_of(var)

@@ -139,6 +139,58 @@ module polymorphic_regression_types
       call sorted_list%delete(node)
     end function
 
+    logical function is_less_tens(one,two,passdata)
+      !! compare numbers without their last digits, for `comp` of `sort`
+      class(*),intent(in) :: one,two
+      class(*),intent(in),optional :: passdata
+      is_less_tens=.false.
+      select type(one)
+      type is(integer)
+        select type(two)
+        type is(integer)
+          is_less_tens=one/10<two/10
+        end select
+      end select
+    end function
+
+    logical function is_less_with_push(one,two,passdata)
+      !! add an element to the list which is being sorted
+      class(*),intent(in) :: one,two
+      class(*),intent(in),optional :: passdata
+      is_less_with_push=is_less_tens(one,two)
+      call sorted_list%push_back(99)
+    end function
+
+    logical function is_even(obj,passdata)
+      !! for `remove_if`. If `passdata` is present, the head of `sorted_list` is replaced at the call of the number
+      class(*),intent(in) :: obj
+      class(*),intent(in),optional :: passdata
+      is_even=.false.
+      select type(obj)
+      type is(integer)
+        is_even=mod(obj,2)==0
+      end select
+      n_compared=n_compared+1
+      if(.not.present(passdata))return
+      select type(passdata)
+      type is(integer)
+        if(n_compared/=passdata)return
+      end select
+      call sorted_list%erase(1)
+      call sorted_list%push_front(98)
+    end function
+
+    logical function is_not_integer(obj,passdata)
+      class(*),intent(in) :: obj
+      class(*),intent(in),optional :: passdata
+      select type(obj)
+      type is(integer)
+        is_not_integer=.false.
+      class default
+        is_not_integer=.true.
+      end select
+    end function
+
     recursive subroutine add_value(obj,passdata)
       !! add `passdata` (or 1) to an integer. Append 0 to an inner list, and add the value to its elements
       !$ use omp_lib,only:omp_get_num_threads
@@ -277,6 +329,16 @@ program test_m_unlimited_polymorphic_linkedlist_regression
   call apply_in_parallel()
   call apply_to_inner_lists()
   call apply_with_change_of_list()
+  call insert_elements()
+  call insert_with_wrong_operator()
+  call use_operator_with_index()
+  call get_alloc_with_index()
+  call pop_elements()
+  call remove_if_with_operators()
+  call remove_if_with_change_of_list()
+  call remove_if_with_finalizer()
+  call splice_lists()
+  call sort_with_comp()
   call show_contents()
   call show_with_additional_data()
   call move_from_deleted_element(.true.)
@@ -1012,6 +1074,284 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       if(n_applied/=2)call fail("apply: calls after delete")
       call check(list,[100,3,3,3],"apply: delete in the procedure")
       applied_list=>null()
+    end subroutine
+
+    subroutine insert_elements()
+      !! the operator must stay at the same element
+      type(list_type),target :: list
+      type(node_operator_type) :: node
+      call node%init(list)
+      call list%insert(node,2) ! the list is empty
+      call check(list,[2],"insert: empty list")
+      call node%head()
+      call list%insert(node,1)
+      call check(list,[1,2],"insert: before the head")
+      call list%insert_after(node,4)
+      call check(list,[1,2,4],"insert_after: after the tail")
+      if(value_of(node)/=2)call fail("insert: position of the operator")
+      call node%next()
+      call list%insert(node,3)
+      call check(list,[1,2,3,4],"insert: middle")
+      call node%head()
+      call list%insert_after(node,15)
+      call check(list,[1,15,2,3,4],"insert_after: middle")
+      ! the operator is past the end after the tail was deleted
+      call node%tail()
+      call list%erase(node)
+      call list%insert(node,6)
+      call check(list,[1,15,2,3,6],"insert: past the end")
+      call node%prev()
+      if(value_of(node)/=6)call fail("insert: move from the end")
+      call list%push_back(7)
+      call list%push_front(0)
+      call check(list,[0,1,15,2,3,6,7],"push after insert")
+    end subroutine
+
+    subroutine insert_with_wrong_operator()
+      !! an error is shown, and the list is not changed
+      type(list_type),target :: list,other
+      type(node_operator_type) :: node,node2,not_initialized
+      call fill(list,[1,2,3])
+      call fill(other,[4])
+      call list%insert(not_initialized,9)
+      call list%insert_after(not_initialized,9)
+      call node%init(other)
+      call list%insert(node,9)
+      call list%insert_after(node,9)
+      call node%init(list)
+      call node2%init(list)
+      call list%erase(node)
+      call list%insert(node2,9) ! the element was deleted by `node`
+      call node%tail()
+      call list%erase(node)
+      call list%insert_after(node,9) ! past the end
+      call check(list,[2],"insert: wrong operator")
+      call check(other,[4],"insert: other list")
+    end subroutine
+
+    subroutine use_operator_with_index()
+      !! operators must stay at the same elements if the list is changed with an index
+      type(list_type),target :: list
+      type(node_operator_type) :: node,node2
+      call fill(list,[1,2,3])
+      call node%init(list)
+      call node%next()
+      call node2%init(list)
+      call node2%tail()
+      call list%insert(1,0)
+      call list%erase(2)
+      if(value_of(node)/=2.or.value_of(node2)/=3)call fail("index: other elements")
+      call list%erase(2)
+      if(value_of(node)/=-huge(1))call fail("index: operator to the deleted element")
+      if(value_of(node2)/=3)call fail("index: operator after a deletion")
+      call list%insert_after(2,4)
+      call node2%next()
+      if(value_of(node2)/=4)call fail("index: move after an insertion")
+      call check(list,[0,3,4],"index: operators")
+    end subroutine
+
+    subroutine get_alloc_with_index()
+      !! the copy must be independent of the list. The old value may be the list which has the element
+      type(list_type),target :: inner
+      type(list_type) :: list
+      class(*),allocatable :: res
+      call list%push_back("")
+      call list%push_back("text")
+      call list%get_alloc(1,res)
+      select type(res)
+      type is(character(len=*))
+        if(len(res)/=0)call fail("get_alloc with an index: empty string")
+      class default
+        call fail("get_alloc with an index: type")
+      end select
+      call list%get_alloc(2,res)
+      call list%clear()
+      select type(res)
+      type is(character(len=*))
+        if(res/="text")call fail("get_alloc with an index: string")
+      class default
+        call fail("get_alloc with an index: type")
+      end select
+      call fill(inner,[1,2])
+      deallocate(res)
+      call list%push_back(inner)
+      call list%get_alloc(1,res)
+      call get_from_itself(res)
+      select type(res)
+      type is(integer)
+        if(res/=2)call fail("get_alloc with an index: value of the inner list")
+      class default
+        call fail("get_alloc with an index: type")
+      end select
+    end subroutine
+
+    subroutine get_from_itself(res)
+      !! replace the list in `res` with its second element
+      class(*),allocatable,target,intent(inout) :: res
+      type(list_type),pointer :: list
+      list=>null()
+      select type(res)
+      type is(list_type)
+        list=>res
+      end select
+      call list%get_alloc(2,res)
+    end subroutine
+
+    subroutine pop_elements()
+      type(list_type),target :: list
+      type(list_type) :: inner
+      type(node_operator_type) :: node
+      class(*),pointer :: ptr
+      call fill(list,[1,2,3])
+      call node%init(list)
+      call node%tail()
+      call list%pop_back(ptr)
+      call check_popped(ptr,3)
+      call node%get_ptr(ptr)
+      if(associated(ptr))call fail("pop: operator to the element taken out")
+      call check(list,[1,2],"pop_back")
+      call list%pop_front(ptr)
+      call check_popped(ptr,1)
+      call list%pop_front(ptr)
+      call check_popped(ptr,2)
+      call check(list,[integer ::],"pop: last element")
+      call list%push_back(4)
+      call check(list,[4],"pop: use the list again")
+      call fill(inner,[5,6])
+      call list%push_back("")
+      call list%push_back(inner)
+      call list%pop_back(ptr)
+      select type(ptr)
+      type is(list_type)
+        call check(ptr,[5,6],"pop: inner list")
+      class default
+        call fail("pop: type of an inner list")
+      end select
+      deallocate(ptr)
+      call list%pop_back(ptr)
+      select type(ptr)
+      type is(character(len=*))
+        if(len(ptr)/=0)call fail("pop: empty string")
+      class default
+        call fail("pop: type of an empty string")
+      end select
+      deallocate(ptr)
+      call check(list,[4],"pop: rest")
+    end subroutine
+
+    subroutine check_popped(ptr,expected)
+      class(*),pointer,intent(inout) :: ptr
+      integer,intent(in) :: expected
+      if(.not.associated(ptr))call fail("pop: no element")
+      select type(ptr)
+      type is(integer)
+        if(ptr/=expected)call fail("pop: value")
+      class default
+        call fail("pop: type")
+      end select
+      deallocate(ptr)
+    end subroutine
+
+    subroutine remove_if_with_operators()
+      !! operators which point to other elements must stay there
+      type(list_type),target :: list
+      type(node_operator_type) :: node,node2,node3
+      call fill(list,[2,4,5,6,7,8])
+      call node%init(list)
+      call node2%init(list)
+      call node2%next()
+      call node2%next()
+      call node3%init(list)
+      call node3%tail()
+      call list%remove_if(is_even)
+      if(value_of(node)/=-huge(1).or.value_of(node3)/=-huge(1))call fail("remove_if: operator to a deleted element")
+      if(value_of(node2)/=5)call fail("remove_if: operator to another element")
+      call node2%next()
+      if(value_of(node2)/=7)call fail("remove_if: move after the deletion")
+      call list%push_back(9)
+      call check(list,[5,7,9],"remove_if: operators")
+    end subroutine
+
+    subroutine remove_if_with_change_of_list()
+      !! no element must be deleted if the function changes the list
+      type(list_type),target :: list
+      integer :: i,n
+      sorted_list=>list
+      do i=1,4
+        call list%clear()
+        call fill(list,[2,3,4,5])
+        n_compared=0
+        n=-1
+        call list%remove_if(is_even,passdata=i,n_removed=n)
+        if(n/=0)call fail("remove_if: number of elements after a change of the list")
+        if(n_compared/=i)call fail("remove_if: calls after a change of the list")
+        call check(list,[98,3,4,5],"remove_if: change of the list in the function")
+      end do
+      sorted_list=>null()
+    end subroutine
+
+    subroutine remove_if_with_finalizer()
+      !! the finalizers of the deleted elements delete the head of the same list
+      type(list_type),target :: list
+      type(list_type) :: inner
+      type(watcher_type) :: watcher
+      call fill(inner,[1,2])
+      call fill(list,[1,2,3])
+      ! the deleted elements are at the head, so that the finalizer of the first one must not reach the second one
+      watcher%list=>list
+      watcher%action=action_delete_head
+      call list%push_front(watcher)
+      call list%push_front(watcher)
+      watcher%action=action_none ! this variable is also finalized
+      call list%push_back(inner)
+      call list%push_back("")
+      call list%push_back(4)
+      call list%remove_if(is_not_integer)
+      call check(list,[3,4],"remove_if: finalizers which use the list")
+    end subroutine
+
+    subroutine splice_lists()
+      type(list_type),target :: list,other,third
+      type(node_operator_type) :: node,node_other
+      call fill(list,[1,2])
+      call fill(other,[3,4])
+      call node%init(list)
+      call node_other%init(other)
+      call list%splice(other)
+      call check(list,[1,2,3,4],"splice")
+      call check(other,[integer ::],"splice: other list")
+      if(value_of(node)/=1)call fail("splice: operator of the list")
+      if(value_of(node_other)/=-huge(1))call fail("splice: operator of the other list")
+      call other%push_back(5)
+      call node_other%head()
+      if(value_of(node_other)/=5)call fail("splice: use the other list again")
+      call list%splice(list)
+      call check(list,[1,2,3,4],"splice: list itself")
+      call list%splice(third)
+      call check(list,[1,2,3,4],"splice: empty list")
+      call third%splice(list) ! no element was ever added to `third`
+      call node%init(third)
+      call node%tail()
+      call third%erase(node)
+      call third%push_back(6)
+      call check(third,[1,2,3,6],"splice: to an empty list")
+    end subroutine
+
+    subroutine sort_with_comp()
+      !! the order of equal elements must be kept. `comp` has the opposite meaning of `func`
+      type(list_type),target :: list
+      call fill(list,[21,12,31,11,22,15])
+      call list%sort(comp=is_less_tens)
+      call check(list,[12,11,15,21,22,31],"sort: comp")
+      call list%sort(is_less_tens) ! `func`
+      call check(list,[31,21,22,12,11,15],"sort: func")
+      call list%sort()
+      call list%sort(is_less_tens,comp=is_less_tens)
+      call check(list,[31,21,22,12,11,15],"sort: wrong arguments")
+      sorted_list=>list
+      call list%sort(comp=is_less_with_push)
+      call check(list,[31,21,22,12,11,15,99],"sort: change of the list in comp")
+      sorted_list=>null()
     end subroutine
 
     subroutine sort_with_passdata()

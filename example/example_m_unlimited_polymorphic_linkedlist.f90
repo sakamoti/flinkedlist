@@ -9,14 +9,15 @@ program check
   type(user_type) :: ud
   type(list_type) :: list
   !--- test routines
-  call append_and_show(list)
+  call add_and_show(list)
   call copy_list(list)
   call node_operation(list)
   call transform_list2array(list)
-  call list%delall()
+  call list%clear()
   call convert_sametype_list2array()
   call example_sort()
   call example_apply()
+  call example_remove_if()
   !---
   contains
     subroutine user_show_proc(obj,passdata,fid)
@@ -43,19 +44,19 @@ program check
       end do
     end subroutine
 
-    subroutine append_and_show(list)
+    subroutine add_and_show(list)
       class(list_type) :: list
-      !... append data into the list ...
-      call list%append(1_int32) !append element(int32) in the *samplelist*
-      call list%append(32.0_real32)    !append element(real64) in the *samplelist*
-      call list%append(64.0_real64)    !append element(real64) in the *samplelist*
-      call list%append(128.0_real128)    !append element(real128) in the *samplelist*
-      call list%append((3.0_real32,2.0_real32))    !append element(complex32) in the *samplelist*
-      call list%append((6.0_real64,4.0_real64))    !append element(complex64) in the *samplelist*
-      call list%append(.TRUE.) !append element(logical) in the *samplelist*
-      call list%append("a")    !append element(character) in the *samplelist*
-      call list%append("Hello Fortran Linked list!")    !append element(strings) in the *samplelist*
-      call list%append(ud) !append element(user defined type) in the *samplelist*
+      !... add data to the head of the list ...
+      call list%push_front(1_int32) !add element(int32) to the *samplelist*
+      call list%push_front(32.0_real32)    !add element(real64) to the *samplelist*
+      call list%push_front(64.0_real64)    !add element(real64) to the *samplelist*
+      call list%push_front(128.0_real128)    !add element(real128) to the *samplelist*
+      call list%push_front((3.0_real32,2.0_real32))    !add element(complex32) to the *samplelist*
+      call list%push_front((6.0_real64,4.0_real64))    !add element(complex64) to the *samplelist*
+      call list%push_front(.TRUE.) !add element(logical) to the *samplelist*
+      call list%push_front("a")    !add element(character) to the *samplelist*
+      call list%push_front("Hello Fortran Linked list!")    !add element(strings) to the *samplelist*
+      call list%push_front(ud) !add element(user defined type) to the *samplelist*
       !---
       print *, "!-- show all (intrinsinc data type only)"
       call list%showall()  !show all elements in the *samplelist*
@@ -73,8 +74,8 @@ program check
         list_copy = list
       end select
       print *,"!--- copy_list --"
-      print *,"Original list element number=", list%count()
-      print *,"Copied list element number=", list_copy%count()
+      print *,"Original list element number=", list%size()
+      print *,"Copied list element number=", list_copy%size()
       !call list_copy%showall()
       !... initialize node_operator_type
       call node%init(list_copy)  ! associate list and node_operator_type
@@ -83,18 +84,18 @@ program check
       call node%tail() !move pointer to tail
       write(*,'(3x,A)',advance="no") "delete :"
       call list_copy%show(node)
-      call list_copy%delete(node)
+      call list_copy%erase(node)
       !-
       call node%tail() !move pointer to tail
       write(*,'(3x,A)',advance="no") "delete :"
       call list_copy%show(node,showproc=user_show_proc)
-      call list_copy%delete(node)
+      call list_copy%erase(node)
       !-
       call node%tail() !move pointer to tail
       write(*,'(3x,A)',advance="no") "delete :"
       call list_copy%show(node,showproc=user_show_proc)
-      call list_copy%delete(node)
-      print *,"  Copied list element number(after delete 3elements)=", list_copy%count()
+      call list_copy%erase(node)
+      print *,"  Copied list element number(after delete 3elements)=", list_copy%size()
       !-
       call list_copy%showall(showproc=user_show_proc) !move pointer to tail
       print *,"!--- end copy_list --"//new_line("")
@@ -119,6 +120,10 @@ program check
       call node%get_alloc(val) !newly allocated value
       call node%get_ptr(val_ptr ) ! pointer points inside the list
       call obj_show(val)
+      !=== an index can be used instead of an operator
+      write(*,'("  2nd element=")',advance='no')
+      call list%get_ptr(2,val_ptr)
+      call obj_show(val_ptr)
       print *,"!--- end node_operation --"
     end subroutine
 
@@ -131,10 +136,10 @@ program check
       n=8
       print*,"!===   convert_sametype_list2array (Head:1~Tail:n)"
       do i=1,n
-        call li%append(user_type(i,real(i,kind=real32)))
+        call li%push_back(user_type(i,real(i,kind=real32)))
       end do
       nodearray = li%listarray()
-      print *,"! show values from node_operator_type",size(nodearray),li%count()
+      print *,"! show values from node_operator_type",size(nodearray),li%size()
       do i=1,size(nodearray)
         write(output_unit,'(3x,i3)',advance='no') i
         call nodearray(i)%show(showproc=user_show_proc)
@@ -166,12 +171,12 @@ program check
       integer :: i
       call random_number(x)
       do i=1,size(x)
-        call sortedlist%append(x(i))
+        call sortedlist%push_back(x(i))
       end do
       originlist=sortedlist !save original
       reversedlist=sortedlist !save original
-      call sortedlist%sort(sortfun,.false.) !sort
-      call reversedlist%sort(sortfun,.true.) !sort(reverse)
+      call sortedlist%sort(comp=is_less) !sort
+      call reversedlist%sort(comp=is_less,passdata=.true.) !sort(reverse)
       call n1%init(originlist)
       call n2%init(sortedlist)
       call n3%init(reversedlist)
@@ -197,27 +202,30 @@ program check
       end do
       print *,"!=== END: sort procedure usage example"
     end subroutine
-    
-    logical function sortfun(one,two,passdata)
+
+    logical function is_less(one,two,passdata)
+      !! TRUE if `one` must be before `two`
       class(*),intent(in) :: one,two
-      class(*),intent(in),optional :: passdata
+      class(*),intent(in),optional :: passdata !! TRUE to reverse the order
+      logical :: is_reversed
+      is_reversed=.false.
+      if(present(passdata))then
+        select type(passdata)
+        type is (logical)
+          is_reversed=passdata
+        end select
+      end if
+      is_less=.false.
       select type(one)
       type is (real(kind=real64))
         select type(two)
         type is (real(kind=real64))
-          if(one < two)then
-            sortfun=.true.
+          if(is_reversed)then
+            is_less=two < one
           else
-            sortfun=.false.
+            is_less=one < two
           end if
         end select
-      end select
-      !---
-      select type(passdata)
-      type is (logical)
-        if(passdata) then
-          sortfun= .not. sortfun
-        end if
       end select
     end function
 
@@ -225,7 +233,7 @@ program check
       type(list_type) :: list
       integer :: i
       do i=1,5
-        call list%append(real(i,kind=real64))
+        call list%push_back(real(i,kind=real64))
       end do
       print *,"!=== apply procedure usage example"
       call list%apply(multiply,passdata=10.0_real64) ! from the head to the tail
@@ -234,6 +242,32 @@ program check
       call list%showall()
       print *,"!=== END: apply procedure usage example"
     end subroutine
+
+    subroutine example_remove_if()
+      type(list_type) :: list
+      integer :: i
+      do i=1,5
+        call list%push_back(real(i,kind=real64))
+      end do
+      print *,"!=== remove_if procedure usage example"
+      call list%remove_if(is_larger,passdata=3.0_real64)
+      call list%showall()
+      print *,"!=== END: remove_if procedure usage example"
+    end subroutine
+
+    logical function is_larger(obj,passdata)
+      !! TRUE to delete the element
+      class(*),intent(in) :: obj
+      class(*),intent(in),optional :: passdata
+      is_larger=.false.
+      select type(obj)
+      type is (real(kind=real64))
+        select type(passdata)
+        type is (real(kind=real64))
+          is_larger=obj > passdata
+        end select
+      end select
+    end function
 
     subroutine multiply(obj,passdata)
       class(*),intent(inout) :: obj

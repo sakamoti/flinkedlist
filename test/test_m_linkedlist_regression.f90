@@ -52,6 +52,9 @@ module linkedlist_regression_types
         final :: getter_final
     end type
 
+    integer :: n_applied = 0
+    integer :: n_compared = 0
+    type(list_t),pointer :: changed_list => null() !! list which is changed by the procedures for `sort` and `apply`
     integer :: n_finalized = 0
     integer(int64) :: n_entries = 0
 
@@ -89,6 +92,86 @@ module linkedlist_regression_types
         call list%get_nodeclass(1, node)
         call list%get_current_nodeclass(node)
         call list%clear()
+    end subroutine
+
+    logical function is_less_tens(one, two, passdata)
+        !! compare numbers without their last digits
+        class(node_t),intent(in) :: one, two
+        class(*),intent(in),optional :: passdata
+        is_less_tens = .false.
+        select type(one)
+        type is(i32node_t)
+            select type(two)
+            type is(i32node_t)
+                is_less_tens = one%idx/10 < two%idx/10
+            end select
+        end select
+    end function
+
+    logical function is_less_with_push(one, two, passdata)
+        !! add a node to the list which is being sorted
+        class(node_t),intent(in) :: one, two
+        class(*),intent(in),optional :: passdata
+        is_less_with_push = is_less_tens(one, two)
+        call changed_list%push_back(i32node_factory(99))
+    end function
+
+    logical function is_less_with_replace(one, two, passdata)
+        !! replace the first node of the list which is being sorted at the comparison of the number `passdata`.
+        !! The number of nodes does not change.
+        class(node_t),intent(in) :: one, two
+        class(*),intent(in),optional :: passdata
+        is_less_with_replace = is_less_tens(one, two)
+        n_compared = n_compared + 1
+        select type(passdata)
+        type is(integer)
+            if(n_compared/=passdata) return
+        end select
+        call changed_list%erase(1)
+        call changed_list%push_front(i32node_factory(98))
+    end function
+
+    logical function is_odd(node, passdata)
+        !! for `remove_if`. Nodes of other types are also removed. If `passdata` is present, the first node of
+        !! `changed_list` is replaced at the call of the number.
+        class(node_t),intent(in) :: node
+        class(*),intent(in),optional :: passdata
+        is_odd = .true.
+        select type(node)
+        type is(i32node_t)
+            is_odd = mod(node%idx,2)==1
+        end select
+        n_compared = n_compared + 1
+        if(.not.present(passdata)) return
+        select type(passdata)
+        type is(integer)
+            if(n_compared/=passdata) return
+        end select
+        call changed_list%erase(1)
+        call changed_list%push_front(i32node_factory(98))
+    end function
+
+    recursive subroutine add_one(node, passdata)
+        !! add 1 to the value of the node, or to all nodes of the inner list
+        class(node_t),intent(inout) :: node
+        class(*),intent(in),optional :: passdata
+        select type(node)
+        type is(i32node_t)
+            node%idx = node%idx + 1
+            !$omp atomic
+            n_applied = n_applied + 1
+        type is(branch_t)
+            call node%children%push_back(i32node_factory(0))
+            call node%children%apply(add_one)
+        end select
+    end subroutine
+
+    subroutine add_one_with_erase(node, passdata)
+        !! remove the last node of the list at the second node
+        class(node_t),intent(inout) :: node
+        class(*),intent(in),optional :: passdata
+        call add_one(node)
+        if(n_applied==2) call changed_list%erase(changed_list%size())
     end subroutine
 end module
 
@@ -131,6 +214,17 @@ program test_m_linkedlist_regression
     call get_copy_from_inner_list(.true.)
     call get_copy_from_inner_list(.false.)
     call remove_current_node_in_finalizer()
+    call push_and_erase()
+    call insert_at_current_node()
+    call erase_current_node()
+    call erase_current_node_in_finalizer()
+    call remove_nodes_by_condition()
+    call remove_if_with_change_of_list()
+    call remove_if_with_finalizer()
+    call sort_nodes()
+    call sort_with_change_of_list()
+    call apply_to_nodes()
+    call apply_to_inner_lists()
     write(output_unit,*) "test_m_linkedlist_regression: all tests passed"
 
   contains
@@ -705,6 +799,250 @@ program test_m_linkedlist_regression
       if(status /= 0) call fail("next: status of a normal move")
       call list%next(status)
       if(status == 0) call fail("next: status at the tail")
+      call list%clear()
+    end subroutine
+
+    subroutine push_and_erase()
+      type(list_t) :: list, lists(3)
+      integer :: i, k
+      call list%push_front(i32node_factory(2))
+      call check(list, [2], "push_front: empty list")
+      call list%push_front(i32node_factory(1))
+      call list%push_back(i32node_factory(3))
+      call check(list, [1,2,3], "push_front and push_back")
+      call list%tail()
+      call list%push_front(i32node_factory(0))
+      if(current_value(list) /= 3) call fail("push_front: current node")
+      call list%erase(1)
+      call list%erase(3)
+      call check(list, [1,2], "erase")
+      call list%clear()
+      do i=1,3
+        call fill(lists(i), [(k, k=1,i)])
+      end do
+      if(any(lists%size() /= [1,2,3])) call fail("size of an array of lists")
+      do i=1,3
+        call lists(i)%clear()
+      end do
+    end subroutine
+
+    subroutine insert_at_current_node()
+      !! the current node must not change
+      type(list_t) :: list
+      call list%insert(i32node_factory(9)) ! no current node
+      call list%insert_after(i32node_factory(9))
+      call check(list, [integer ::], "insert at the current node: empty list")
+      call fill(list, [10,20])
+      call list%head()
+      call list%insert(i32node_factory(5))
+      call list%insert_after(i32node_factory(15))
+      if(current_value(list) /= 10) call fail("insert at the current node: current node")
+      call list%tail()
+      call list%insert(i32node_factory(18))
+      call list%insert_after(i32node_factory(25))
+      if(current_value(list) /= 20) call fail("insert at the current node: current node")
+      call list%next()
+      if(current_value(list) /= 25) call fail("insert at the current node: next node")
+      call list%next()
+      call list%insert(i32node_factory(9)) ! no current node after the tail
+      call list%insert_after(i32node_factory(9))
+      call check(list, [5,10,15,18,20,25], "insert at the current node")
+      call list%clear()
+    end subroutine
+
+    subroutine erase_current_node()
+      !! remove odd numbers while the nodes are visited
+      type(list_t) :: list
+      call list%erase_current() ! no current node
+      call fill(list, [1,3,4,5,6,7,9])
+      call list%erase_current()
+      call list%head()
+      do while(.not.list%is_current_node_null())
+        if(mod(current_value(list),2) == 1)then
+          call list%erase_current()
+        else
+          call list%next()
+        end if
+      end do
+      call check(list, [4,6], "erase_current")
+      call list%tail()
+      call list%erase_current()
+      if(.not.list%is_current_node_null()) call fail("erase_current: tail")
+      call list%head()
+      call list%erase_current()
+      call check(list, [integer ::], "erase_current: last node")
+      call list%push_back(i32node_factory(8))
+      call check(list, [8], "erase_current: use the list again")
+      call list%clear()
+    end subroutine
+
+    subroutine erase_current_node_in_finalizer()
+      !! the finalizer of the current node removes the next node, which is the new current node
+      type(list_t), target :: list
+      type(remover_t) :: remover
+      remover%other => list
+      call list%push_back(remover)
+      remover%other => null() ! this variable is also finalized
+      call fill(list, [1,2])
+      call list%head()
+      call list%erase_current()
+      if(current_value(list) /= 2) call fail("erase_current: current node after the finalizer")
+      call check(list, [2], "erase_current: finalizer")
+      call list%clear()
+    end subroutine
+
+    subroutine remove_nodes_by_condition()
+      !! the current node must stay, or move to the next node which is left
+      type(list_t) :: list
+      call list%remove_if(is_odd)
+      call check(list, [integer ::], "remove_if: empty list")
+      call fill(list, [1,2,3,5,6,7])
+      call list%head()
+      call list%next()
+      call list%remove_if(is_odd)
+      if(current_value(list) /= 2) call fail("remove_if: current node")
+      call check(list, [2,6], "remove_if")
+      call fill(list, [1,3,8,9])
+      call list%head()
+      call list%next()
+      call list%next() ! the current node is 1
+      call list%remove_if(is_odd)
+      if(current_value(list) /= 8) call fail("remove_if: next of the current node")
+      call list%push_back(i32node_factory(9))
+      call list%tail()
+      call list%remove_if(is_odd)
+      if(.not.list%is_current_node_null()) call fail("remove_if: current node at the tail")
+      call check(list, [2,6,8], "remove_if: nodes at both ends")
+      call list%clear()
+    end subroutine
+
+    subroutine remove_if_with_change_of_list()
+      !! no node must be removed if the function changes the list
+      type(list_t), target :: list
+      integer :: i, n
+      changed_list => list
+      do i=1,4
+        call list%clear()
+        call fill(list, [1,2,3,4])
+        n_compared = 0
+        n = -1
+        call list%remove_if(is_odd, passdata=i, n_removed=n)
+        if(n /= 0) call fail("remove_if: number of elements after a change of the list")
+        if(n_compared /= i) call fail("remove_if: calls after a change of the list")
+        call check(list, [98,2,3,4], "remove_if: change of the list in the function")
+      end do
+      changed_list => null()
+      call list%clear()
+    end subroutine
+
+    subroutine remove_if_with_finalizer()
+      !! the finalizers of the removed nodes remove the first node of the same list
+      type(list_t), target :: list
+      type(remover_t) :: remover
+      remover%other => list
+      call list%push_back(remover)
+      call list%push_back(remover)
+      remover%other => null() ! this variable is also finalized
+      call fill(list, [2,3,4,6])
+      call list%remove_if(is_odd)
+      call check(list, [6], "remove_if: finalizers which use the list")
+      call list%clear()
+    end subroutine
+
+    subroutine sort_nodes()
+      !! the order of equal nodes and the current node must be kept
+      type(list_t) :: list
+      class(node_t), pointer :: node_ptr, node_ptr2
+      integer :: i, n
+      call list%sort(comp=is_less_tens)
+      call check(list, [integer ::], "sort: empty list")
+      call fill(list, [21,12,31,11,22,15])
+      call list%tail()
+      call list%get_ptr(node_ptr)
+      call list%sort(comp=is_less_tens)
+      call list%get_ptr(node_ptr2)
+      if(.not.associated(node_ptr, node_ptr2)) call fail("sort: current node")
+      call check(list, [12,11,15,21,22,31], "sort")
+      call list%push_front(i32node_factory(1))
+      call list%push_back(i32node_factory(2))
+      call check(list, [1,12,11,15,21,22,31,2], "sort: push after the sort")
+      call list%pop_back(node_ptr)
+      deallocate(node_ptr)
+      call list%erase(1)
+      call check(list, [12,11,15,21,22,31], "sort: remove after the sort")
+      do n=1,9
+        call list%clear()
+        call fill(list, [(10*i, i=n,1,-1)])
+        call list%sort(comp=is_less_tens)
+        call check(list, [(10*i, i=1,n)], "sort: reversed list")
+      end do
+      call list%clear()
+    end subroutine
+
+    subroutine sort_with_change_of_list()
+      !! the list must be kept if `comp` changes it
+      type(list_t), target :: list
+      integer :: i
+      changed_list => list
+      call fill(list, [30,20,10])
+      call list%sort(comp=is_less_with_push)
+      call check(list, [30,20,10,99], "sort: push_back in comp")
+      ! `comp` is called 5 times to sort these nodes
+      do i=1,5
+        call list%clear()
+        call fill(list, [30,10,40,20])
+        n_compared = 0
+        call list%sort(comp=is_less_with_replace, passdata=i)
+        if(n_compared /= i) call fail("sort: comparison after a change of the list")
+        call check(list, [98,10,40,20], "sort: change without a change of the size")
+      end do
+      changed_list => null()
+      call list%clear()
+    end subroutine
+
+    subroutine apply_to_nodes()
+      type(list_t), target :: list
+      integer :: i
+      integer, parameter :: n = 3000
+      n_applied = 0
+      call fill(list, [(i, i=1,n)])
+      call list%apply(add_one)
+      call list%apply(add_one, parallel=.true.)
+      if(n_applied /= 2*n) call fail("apply: number of calls")
+      call check(list, [(i+2, i=1,n)], "apply")
+      call list%clear()
+      ! the procedure changes the list
+      call fill(list, [1,2,3,4])
+      changed_list => list
+      n_applied = 0
+      call list%apply(add_one_with_erase)
+      if(n_applied /= 2) call fail("apply: calls after a change of the list")
+      call check(list, [2,3,3], "apply: change of the list")
+      changed_list => null()
+      call list%clear()
+    end subroutine
+
+    subroutine apply_to_inner_lists()
+      !! different lists are changed at the same time
+      type(list_t) :: list
+      class(node_t), pointer :: node_ptr
+      integer :: i, k
+      do i=1,100
+        call list%push_back(branch_t())
+      end do
+      do k=1,3
+        call list%apply(add_one, parallel=.true.)
+      end do
+      call list%head()
+      do i=1,list%size()
+        call list%get_ptr(node_ptr)
+        select type(node_ptr)
+        type is(branch_t)
+          call check(node_ptr%children, [3,2,1], "apply: inner list")
+          call node_ptr%children%clear()
+        end select
+        call list%next()
+      end do
       call list%clear()
     end subroutine
 

@@ -5,7 +5,9 @@ module m_unlimited_polymorphic_linkedlist
   !-- subroutines
   public obj_show        ! the routine showing `class(*)` data
   !-- function interfaces
-  public list_sort_func  ! function interface for sort inside a list
+  public list_comp_func  ! function interface for `comp` of `sort`
+  public list_sort_func  ! function interface for `func` of `sort` (deprecated)
+  public list_pred_func  ! function interface for `remove_if`
   public list_apply_proc ! subroutine interface for a procedure applied to each element
   public obj_show_proc   ! function interface for print `class(*)` data object
 
@@ -97,7 +99,7 @@ module m_unlimited_polymorphic_linkedlist
     !! not have an empty string in a `class(*),allocatable` component. Use `character(:),allocatable` instead.
     !!
     !! @note
-    !! If a type has `list_type` as its component or extends `list_type`, call `delall` for the left side before
+    !! If a type has `list_type` as its component or extends `list_type`, call `clear` for the left side before
     !! an assignment of the type, or assign each component. Otherwise gfortran 15.2 deallocates the old elements
     !! twice. It also deallocates the elements of the original lists after `cshift`, `reshape`, `pack` or
     !! `spread` of an array of lists, and after an array constructor of a type which has a list.
@@ -112,9 +114,10 @@ module m_unlimited_polymorphic_linkedlist
     !! deallocate the elements of the result if the function is called in an expression or an array constructor.
     !!
     !! @note
-    !! Avoid `delall`, an assignment to a list, and `init` and `head` of an operator in the finalizer of an
+    !! Avoid `clear`, an assignment to a list, and `init` and `head` of an operator in the finalizer of an
     !! element. They are not `recursive`, but the finalizer may be called in the same procedure.
     type(node),pointer,private :: head=>null() !! list head
+    type(node),pointer,private :: list_tail_=>null() !! list tail
     integer,private :: num=0         !! number of elements in the list
     integer(int64),private :: list_version_=0 !! changed when elements are removed. 0 if no element was ever added
     contains
@@ -122,26 +125,69 @@ module m_unlimited_polymorphic_linkedlist
       ! `recursive` with `elemental` is a feature of Fortran 2018, so that there is a procedure for each rank
       final :: list_final1,list_final2,list_final3,list_final4,list_final5,list_final6,list_final7
       final :: list_final8,list_final9,list_final10,list_final11,list_final12,list_final13,list_final14,list_final15
-      procedure,non_overridable,public :: append    => list_append
-        !! append an element to the head, or next to the specified position (subroutine)
-      procedure,non_overridable,public :: delete    => node_delete
-        !! delete an element (subroutine)
-      procedure,non_overridable,public :: delall    => list_delall
-        !! delete all elements (subroutine,impure elemental)
-      procedure,non_overridable,public :: count     => list_count_node
+      ! The names are the same as those of `std::list` of C++, if it has the same operation
+      procedure,non_overridable,public :: size      => list_count_node
         !! number of elements in the list (function,pure elemental)
-      procedure,non_overridable,public :: showall   => list_showall
-        !! show all elements (subroutine)
+      procedure,non_overridable,public :: clear     => list_delall
+        !! delete all elements (subroutine,impure elemental)
+      procedure,non_overridable,public :: push_front => list_push_front
+        !! add an element to the head (subroutine)
+      procedure,non_overridable,public :: push_back => list_push_back
+        !! add an element to the tail (subroutine)
+      procedure,non_overridable,public :: pop_front => list_pop_front
+        !! take the first element out of the list (subroutine)
+      procedure,non_overridable,public :: pop_back  => list_pop_back
+        !! take the last element out of the list (subroutine)
+      ! A position is an operator or an index, which is 1 for the head
+      procedure,non_overridable,private :: list_insert_node_        => list_insert
+      procedure,non_overridable,private :: list_insert_index_       => list_insert_index
+      procedure,non_overridable,private :: list_insert_after_node_  => list_insert_after
+      procedure,non_overridable,private :: list_insert_after_index_ => list_insert_after_index
+      procedure,non_overridable,private :: list_erase_node_         => node_delete
+      procedure,non_overridable,private :: list_erase_index_        => list_erase_index
+      generic,public :: insert       => list_insert_node_,list_insert_index_
+        !! add an element before the specified position (subroutine)
+      generic,public :: insert_after => list_insert_after_node_,list_insert_after_index_
+        !! add an element after the specified position (subroutine)
+      generic,public :: erase        => list_erase_node_,list_erase_index_
+        !! delete an element (subroutine)
+      procedure,non_overridable,public :: remove_if => list_remove_if
+        !! delete all elements which match a condition (subroutine)
+      procedure,non_overridable,public :: get_ptr   => list_get_ptr
+        !! get a pointer to the element at an index (subroutine)
+      procedure,non_overridable,public :: get_alloc => list_get_alloc
+        !! get a copy of the element at an index (subroutine)
+      procedure,non_overridable,public :: splice    => list_splice
+        !! move all elements of another list to the tail (subroutine)
       procedure,non_overridable,public :: sort      => list_sort
         !! sort elements by using a user defined function (subroutine)
       procedure,non_overridable,public :: apply     => list_apply
         !! call a user defined procedure for each element, also in parallel (subroutine)
+      procedure,non_overridable,public :: showall   => list_showall
+        !! show all elements (subroutine)
       procedure,non_overridable,public :: listarray => list_elem_pointer_array
         !! make an array of copies of the elements (function)
       procedure,non_overridable,public :: listarray_ptr => list_elem_pointer_array_ptr
         !! make an array of pointers to the elements (function)
       procedure,non_overridable,nopass,public :: show => node_show
         !! show one specified element (subroutine)
+      ! old names, which are kept for compatibility. `deprecated: true` is shown as a label by ford
+      procedure,non_overridable,public :: append    => list_append
+        !! deprecated: true
+        !!
+        !! use `push_front`, or `insert_after` instead of `addloc` (subroutine)
+      procedure,non_overridable,public :: delete    => node_delete
+        !! deprecated: true
+        !!
+        !! use `erase` (subroutine)
+      procedure,non_overridable,public :: delall    => list_delall
+        !! deprecated: true
+        !!
+        !! use `clear` (subroutine,impure elemental)
+      procedure,non_overridable,public :: count     => list_count_node
+        !! deprecated: true
+        !!
+        !! use `size` (function,pure elemental)
       procedure,non_overridable,private :: copy      => list_copy
         !! procedure for the user defined assignment
       generic :: assignment(=) => copy
@@ -149,12 +195,27 @@ module m_unlimited_polymorphic_linkedlist
   end type
 
   interface
+    function list_comp_func(one,two,passdata)result(is_less)
+      !! function interface to sort a list (`comp` of `sort`), like the comparison function of `std::list` of C++
+      class(*),intent(in) :: one !! element 1 to compare
+      class(*),intent(in) :: two !! element 2 to compare
+      class(*),intent(in),optional :: passdata !! additional data for the comparison
+      logical :: is_less !! TRUE if `one` must be before `two`. FALSE if they are equal, to keep their order
+    end function
     function list_sort_func(one,two,passdata)result(is_swap)
-      !! function interface to sort a list
+      !! deprecated: true
+      !!
+      !! function interface to sort a list (`func` of `sort`). Its result has the opposite meaning
       class(*),intent(in) :: one !! element 1 to compare
       class(*),intent(in) :: two !! element 2 to compare
       class(*),intent(in),optional :: passdata !! additional data for the comparison
       logical :: is_swap !! TRUE if `two` should be before `one`. FALSE if they are equal, to keep their order
+    end function
+    function list_pred_func(obj,passdata)result(is_removed)
+      !! function interface to choose the elements which `remove_if` deletes
+      class(*),intent(in) :: obj !! data of an element
+      class(*),intent(in),optional :: passdata !! used if additional data is needed
+      logical :: is_removed !! TRUE to delete the element
     end function
     subroutine list_apply_proc(obj,passdata)
       !! procedure which `apply` calls for each element
@@ -209,10 +270,7 @@ module m_unlimited_polymorphic_linkedlist
       call node_operator_type_update(self)
       if(.not.associated(self%pos))call self%head()
       if(.not.associated(self%pos))return
-      inode=>self%pos
-      do while(associated(inode%nxt))
-        inode=>inode%nxt
-      enddo
+      inode=>self%parent%list_tail_
       call node_operator_type_move(self,inode)
     end subroutine
     !--------------------------------
@@ -518,44 +576,256 @@ module m_unlimited_polymorphic_linkedlist
       enddo
     end subroutine
     !--------------------------------
-    subroutine list_append(self,obj,addloc)
-      !! append a copy of `obj` to the head of the list, or next to the element which `addloc` points to
-      !!
-      !! If the list is empty, `obj` is added even if `addloc` points to no element.
+    subroutine list_push_front(self,obj)
+      !! add a copy of `obj` to the head of the list
       !!
       !! Do not give a function result which is `class(...),allocatable` directly to `obj`, since gfortran 15.2 does
-      !! not deallocate it. Assign it to a variable first.
+      !! not deallocate it. Assign it to a variable first. This is the same for the other procedures which add `obj`.
+      class(list_type),intent(inout) :: self  !! list
+      class(*),intent(in) :: obj  !! data to add
+      type(node),pointer :: add,bef
+      call list_new_node(self,obj,add)
+      bef=>null()
+      call list_link(self,add,bef)
+    end subroutine
+    !--------------------------------
+    subroutine list_push_back(self,obj)
+      !! add a copy of `obj` to the tail of the list
+      class(list_type),intent(inout) :: self  !! list
+      class(*),intent(in) :: obj  !! data to add
+      type(node),pointer :: add,bef
+      call list_new_node(self,obj,add)
+      bef=>self%list_tail_
+      call list_link(self,add,bef)
+    end subroutine
+    !--------------------------------
+    subroutine list_insert(self,loc,obj)
+      !! add a copy of `obj` before the element which `loc` points to. `loc` stays at the same element
+      !!
+      !! If `loc` points to nothing since the tail was deleted by it, `obj` is added to the tail.
+      !! If the list is empty, `obj` is added even if `loc` points to no element.
+      class(list_type),intent(inout),target :: self  !! list
+      class(node_operator_type),intent(inout) :: loc !! position in this list
+      class(*),intent(in) :: obj  !! data to add
+      call list_insert_at(self,loc,obj,.false.)
+    end subroutine
+    !--------------------------------
+    subroutine list_insert_after(self,loc,obj)
+      !! add a copy of `obj` after the element which `loc` points to. `loc` stays at the same element
+      !!
+      !! If the list is empty, `obj` is added even if `loc` points to no element.
+      class(list_type),intent(inout),target :: self  !! list
+      class(node_operator_type),intent(inout) :: loc !! position in this list
+      class(*),intent(in) :: obj  !! data to add
+      call list_insert_at(self,loc,obj,.true.)
+    end subroutine
+    !--------------------------------
+    subroutine list_insert_index(self,loc,obj)
+      !! add a copy of `obj` before the element at the index `loc`, so that the copy is at `loc`
+      !!
+      !! `loc` must be the index of an existing element. Use `push_back` to add an element to the tail.
+      class(list_type),intent(inout) :: self  !! list
+      integer,intent(in) :: loc !! index, which is 1 for the head
+      class(*),intent(in) :: obj  !! data to add
+      type(node),pointer :: inode,add,bef
+      inode=>list_node_at(self,loc,"insert")
+      if(.not.associated(inode))return
+      bef=>inode%bef
+      call list_new_node(self,obj,add)
+      call list_link(self,add,bef)
+    end subroutine
+    !--------------------------------
+    subroutine list_insert_after_index(self,loc,obj)
+      !! add a copy of `obj` after the element at the index `loc`, so that the copy is at `loc+1`
+      class(list_type),intent(inout) :: self  !! list
+      integer,intent(in) :: loc !! index, which is 1 for the head
+      class(*),intent(in) :: obj  !! data to add
+      type(node),pointer :: inode,add
+      inode=>list_node_at(self,loc,"insert_after")
+      if(.not.associated(inode))return
+      call list_new_node(self,obj,add)
+      call list_link(self,add,inode)
+    end subroutine
+    !--------------------------------
+    recursive subroutine list_erase_index(self,loc)
+      !! delete the element at the index `loc`. Operators which point to other elements stay there
+      class(list_type),intent(inout) :: self  !! list
+      integer,intent(in) :: loc !! index, which is 1 for the head
+      type(node),pointer :: inode
+      inode=>list_node_at(self,loc,"erase")
+      if(.not.associated(inode))return
+      call list_unlink(self,inode)
+      ! deallocate the element last, since its finalizer may delete other elements of this list
+      deallocate(inode)
+    end subroutine
+    !--------------------------------
+    subroutine list_get_ptr(self,loc,ptr)
+      !! get a pointer to the element at the index `loc`. `ptr` is null if `loc` is out of range
+      !!
+      !! This follows the links from the nearer end of the list. Use an operator to visit all elements of a long
+      !! list, since it is much faster.
+      class(list_type),intent(in) :: self  !! list
+      integer,intent(in) :: loc !! index, which is 1 for the head
+      class(*),pointer,intent(inout) :: ptr !! pointer to the element in the list
+      type(node),pointer :: inode
+      ptr=>null()
+      inode=>list_node_at(self,loc,"get_ptr")
+      if(associated(inode))ptr=>inode%obj
+    end subroutine
+    !--------------------------------
+    recursive subroutine list_get_alloc(self,loc,res)
+      !! get a copy of the element at the index `loc`. `res` is not allocated if `loc` is out of range
+      class(list_type),intent(in) :: self  !! list
+      integer,intent(in) :: loc !! index, which is 1 for the head
+      class(*),allocatable,intent(inout) :: res !! copy of the element
+      type(node),pointer :: inode
+      type(old_value_type),pointer :: old
+      ! `res` may have this list, so that the old value is deallocated after the copy, as in `get_alloc` of an operator
+      allocate(old)
+      if(allocated(res))call move_alloc(res,old%val)
+      inode=>list_node_at(self,loc,"get_alloc")
+      if(associated(inode))call copy_to_allocatable(res,inode%obj)
+      deallocate(old)
+    end subroutine
+    !--------------------------------
+    function list_node_at(self,loc,name)result(inode)
+      !! find the element at the index `loc` from the nearer end. Show an error if `loc` is out of range
+      class(list_type),intent(in) :: self
+      integer,intent(in) :: loc
+      character(len=*),intent(in) :: name !! name of the procedure for the message
+      type(node),pointer :: inode
+      integer :: i
+      inode=>null()
+      if(loc<1.or.loc>self%num)then
+        write(error_unit,'("ERROR: index[",i0,"] is out of range[",i0,"]")')loc,self%num
+        write(error_unit,'("ERROR: fail to execute `",a,"`")')name
+        return
+      endif
+      if(loc<=self%num/2)then
+        inode=>self%head
+        do i=2,loc
+          inode=>inode%nxt
+        enddo
+      else
+        inode=>self%list_tail_
+        do i=self%num-1,loc,-1
+          inode=>inode%bef
+        enddo
+      endif
+    end function
+    !--------------------------------
+    subroutine list_append(self,obj,addloc)
+      !! deprecated: true
+      !!
+      !! add a copy of `obj` to the head of the list, or after the element which `addloc` points to
+      !!
+      !! This name is not used any more, since `append` of `m_linkedlist` adds a node to the tail. Use `push_front`, or
+      !! `insert_after` instead of `addloc`.
       class(list_type),intent(inout),target :: self  !! list
       class(*),intent(in) :: obj  !! data to append
-      type(node_operator_type),intent(inout),optional :: addloc !! `obj` is added next to this element
-      type(node),pointer :: add,bef
-      bef=>null()
+      type(node_operator_type),intent(inout),optional :: addloc !! `obj` is added after this element
       if(present(addloc))then
-        ! insert data next to the position `addloc`
-        if(.not.associated(addloc%parent))then
-          write(error_unit,*)"ERROR: Though addloc optional parameter is added, not associated to `list_type`"
-          write(error_unit,*)"ERROR: Fail to append the data to the list"
-          return
+        call list_insert_at(self,addloc,obj,.true.)
+      else
+        call list_push_front(self,obj)
+      endif
+    end subroutine
+    !--------------------------------
+    subroutine list_insert_at(self,loc,obj,is_after)
+      !! add a copy of `obj` after or before the element which `loc` points to
+      class(list_type),intent(inout),target :: self
+      class(node_operator_type),intent(inout) :: loc
+      class(*),intent(in) :: obj
+      logical,intent(in) :: is_after !! TRUE to add `obj` after the element
+      type(node),pointer :: add,bef
+      if(.not.associated(loc%parent))then
+        write(error_unit,'("ERROR: the operator is not initialized. call `init` first")')
+        write(error_unit,'("ERROR: fail to add the data to the list")')
+        return
+      endif
+      if(allocated(loc%op_copied_).or..not.associated(loc%parent,target=self))then
+        write(error_unit,'("ERROR: the operator does not point to an element of this list")')
+        write(error_unit,'("ERROR: fail to add the data to the list")')
+        return
+      endif
+      call node_operator_type_update(loc)
+      bef=>null()
+      if(.not.associated(self%head))then
+        ! `loc` moves to the added element by `next`, `prev` or `tail`
+        loc%op_null_reason_=not_positioned
+      else if(associated(loc%pos))then
+        if(is_after)then
+          bef=>loc%pos
+        else
+          bef=>loc%pos%bef
         endif
-        if(allocated(addloc%op_copied_).or..not.associated(addloc%parent,target=self))then
-          write(error_unit,*)"ERROR: addloc does not point own elements"
-          write(error_unit,*)"ERROR: Fail to append the data to the list"
-          return
-        endif
-        call node_operator_type_update(addloc)
-        bef=>addloc%pos
-        if(.not.associated(bef))then
-          if(associated(self%head))then
-            write(error_unit,*)"ERROR: NULL POINTER (addloc%pos)"
-            write(error_unit,*)"ERROR: Fail to append the data to the list"
-            return
-          endif
-          ! the list is empty. `addloc` moves to the added element by `next`, `prev` or `tail`
-          addloc%op_null_reason_=not_positioned
-        endif
+      else if(.not.is_after.and.loc%op_null_reason_==past_the_end)then
+        bef=>self%list_tail_
+      else
+        write(error_unit,'("ERROR: the operator points to no element")')
+        write(error_unit,'("ERROR: fail to add the data to the list")')
+        return
       endif
       call list_new_node(self,obj,add)
       call list_link(self,add,bef)
+    end subroutine
+    !--------------------------------
+    subroutine list_pop_front(self,ptr)
+      !! take the first element out of the list. `ptr` is null if the list is empty.
+      !! The data must be deallocated by the caller (`deallocate(ptr)`).
+      class(list_type),intent(inout) :: self  !! list
+      class(*),pointer,intent(out) :: ptr !! pointer to the data, which does not belong to the list any more
+      type(node),pointer :: inode
+      inode=>self%head
+      call list_take_out(self,inode,ptr)
+    end subroutine
+    !--------------------------------
+    subroutine list_pop_back(self,ptr)
+      !! take the last element out of the list. `ptr` is null if the list is empty.
+      !! The data must be deallocated by the caller (`deallocate(ptr)`).
+      class(list_type),intent(inout) :: self  !! list
+      class(*),pointer,intent(out) :: ptr !! pointer to the data, which does not belong to the list any more
+      type(node),pointer :: inode
+      inode=>self%list_tail_
+      call list_take_out(self,inode,ptr)
+    end subroutine
+    !--------------------------------
+    subroutine list_take_out(self,inode,ptr)
+      !! detach an element from the list, and return its data without deallocating it
+      ! Do not give a component of the list such as `self%head` to `inode`, since it is changed here.
+      class(list_type),intent(inout) :: self
+      type(node),pointer,intent(inout) :: inode
+      class(*),pointer,intent(out) :: ptr
+      ptr=>null()
+      if(.not.associated(inode))return
+      call list_unlink(self,inode)
+      ptr=>inode%obj
+      inode%obj=>null() ! the finalizer of the node would deallocate the data
+      deallocate(inode)
+    end subroutine
+    !--------------------------------
+    subroutine list_splice(self,other)
+      !! move all elements of `other` to the tail of the list without copying them. `other` becomes empty.
+      !!
+      !! Operators which point to elements of `other` point to nothing after that.
+      class(list_type),intent(inout) :: self  !! list
+      class(list_type),intent(inout) :: other !! list which gives its elements
+      if(.not.associated(other%head))return
+      if(associated(self%head,other%head))then
+        write(error_unit,'("ERROR: the elements of a list can not be moved to the list itself")')
+        return
+      endif
+      if(associated(self%head))then
+        self%list_tail_%nxt=>other%head
+        other%head%bef=>self%list_tail_
+      else
+        self%head=>other%head
+      endif
+      self%list_tail_=>other%list_tail_
+      self%num=self%num+other%num
+      if(self%list_version_==0)self%list_version_=new_serial()
+      ! this also resets `list_version_`, so that operators notice that the elements were removed from `other`
+      call list_nullify(other)
     end subroutine
     !--------------------------------
     subroutine list_link(self,add,bef)
@@ -574,7 +844,11 @@ module m_unlimited_polymorphic_linkedlist
       endif
       add%bef=>bef
       add%nxt=>nxt
-      if(associated(nxt))nxt%bef=>add
+      if(associated(nxt))then
+        nxt%bef=>add
+      else
+        self%list_tail_=>add
+      endif
       self%num=self%num+1
     end subroutine
     !--------------------------------
@@ -587,7 +861,11 @@ module m_unlimited_polymorphic_linkedlist
       else
         self%head=>inode%nxt
       endif
-      if(associated(inode%nxt))inode%nxt%bef=>inode%bef
+      if(associated(inode%nxt))then
+        inode%nxt%bef=>inode%bef
+      else
+        self%list_tail_=>inode%bef
+      endif
       inode%nxt=>null()
       inode%bef=>null()
       self%num=self%num-1
@@ -599,6 +877,7 @@ module m_unlimited_polymorphic_linkedlist
       !! initialize the list without deallocating its elements
       class(list_type),intent(inout) :: self
       self%head=>null()
+      self%list_tail_=>null()
       self%num=0
       self%list_version_=0
     end subroutine
@@ -805,37 +1084,57 @@ module m_unlimited_polymorphic_linkedlist
       ! exchange the elements first, since the finalizers of the old ones may use `left`
       old=>left%head
       left%head=>copied%head
+      left%list_tail_=>copied%list_tail_
       left%num=copied%num
       left%list_version_=copied%list_version_
       copied%head=>old
       call list_remove_all(copied)
     end subroutine
     !--------------------------------
-    recursive subroutine list_sort(self,func,passdata)
-      !! sort the elements (merge sort). The order of two elements is kept if `func` returns FALSE for them.
+    recursive subroutine list_sort(self,func,passdata,comp)
+      !! sort the elements (merge sort). The order of two elements is kept if they are equal.
       !!
-      !! `func` must give the order of any two elements, since not all pairs are compared. If the list has data
-      !! of several types, decide also the order between the types, for example numbers before strings.
+      !! Use it with the keyword of the argument, such as `call list%sort(comp=is_less)`. `comp(one,two)` is TRUE if
+      !! `one` must be before `two`, like the comparison function of `std::list` of C++.
+      !!
+      !! `func` is deprecated. `func(one,two)` is TRUE if `two` must be before `one`, which is the opposite of `comp`.
+      !! It is the first argument, so that existing programs which call `list%sort(func)` work as before.
+      !!
+      !! The function must give the order of any two elements, since not all pairs are compared. If the list has
+      !! data of several types, decide also the order between the types, for example numbers before strings.
       !!
       !! Only the data is moved. An operator stays at the same position in the list, so that it points to
       !! another element after the sort.
       !!
-      !! `func` must not append elements to this list or delete them. If it does, an error is shown and the
+      !! The function must not add elements to this list or delete them. If it does, an error is shown and the
       !! elements are not sorted.
       class(list_type),intent(inout),target :: self
-      procedure(list_sort_func) :: func !! function which has the `list_sort_func` interface
+      procedure(list_sort_func),optional :: func !! **deprecated**. function which has the `list_sort_func` interface
       class(*),intent(in),optional :: passdata !! additional parameter
+      procedure(list_comp_func),optional :: comp !! function which has the `list_comp_func` interface
+        ! It is optional only for the deprecated `func`. Without `func`, the arguments are the same as those of
+        ! `sort` of `m_linkedlist`, `(self,passdata,comp)`. Keep `comp` after `passdata`, so that an old call
+        ! `list%sort(func)` is an error and does not sort the list in the opposite order.
       type(obj_pointer_type),allocatable :: objs(:),work(:)
       type(node),pointer :: inode
       integer(int64) :: version
       integer :: num,i
       logical :: is_changed
+      if(present(comp).eqv.present(func))then
+        write(error_unit,'("ERROR: `sort` needs the function `comp` (or the deprecated `func`)")')
+        write(error_unit,'("ERROR: fail to sort the list")')
+        return
+      endif
       if(self%num<=1)return
       num=self%num
       version=self%list_version_
       call list_get_objects(self,objs)
       allocate(work(num/2))
-      call sort_objects(self,num,version,objs,work,func,is_changed,passdata)
+      if(present(comp))then
+        call sort_objects(self,num,version,objs,work,comp,.true.,is_changed,passdata)
+      else
+        call sort_objects(self,num,version,objs,work,func,.false.,is_changed,passdata)
+      endif
       if(is_changed)then
         ! the elements still have their own data here, so that the list can be used as it is
         write(error_unit,'("ERROR: the list was changed by the function given to `sort`")')
@@ -849,7 +1148,7 @@ module m_unlimited_polymorphic_linkedlist
       enddo
     end subroutine
     !--------------------------------
-    recursive subroutine sort_objects(list,num,version,objs,work,func,is_changed,passdata)
+    recursive subroutine sort_objects(list,num,version,objs,work,func,is_comp,is_changed,passdata)
       !* sort an array of pointers by merge sort
       !
       !  It stops when `func` changed the list, since the pointers may point to deallocated data.
@@ -858,7 +1157,8 @@ module m_unlimited_polymorphic_linkedlist
       integer(int64),intent(in) :: version !! `list_version_` before the sort
       type(obj_pointer_type),intent(inout) :: objs(:)
       type(obj_pointer_type),intent(inout) :: work(:) !! work area, which needs a half size of `objs`
-      procedure(list_sort_func) :: func
+      procedure(list_sort_func) :: func !! `func` or `comp` of `sort`
+      logical,intent(in) :: is_comp !! TRUE if `func` is `comp` of `sort`, FALSE if it is the deprecated `func`
       logical,intent(out) :: is_changed !! TRUE if `func` changed the list. `objs` is not sorted then
       class(*),intent(in),optional :: passdata
       integer :: half,left,right,i
@@ -866,11 +1166,15 @@ module m_unlimited_polymorphic_linkedlist
       is_changed=.false.
       half=size(objs)/2
       if(half==0)return
-      call sort_objects(list,num,version,objs(:half),work,func,is_changed,passdata)
+      call sort_objects(list,num,version,objs(:half),work,func,is_comp,is_changed,passdata)
       if(is_changed)return
-      call sort_objects(list,num,version,objs(half+1:),work,func,is_changed,passdata)
+      call sort_objects(list,num,version,objs(half+1:),work,func,is_comp,is_changed,passdata)
       if(is_changed)return
-      is_swap=func(objs(half)%obj,objs(half+1)%obj,passdata)
+      if(is_comp)then
+        is_swap=func(objs(half+1)%obj,objs(half)%obj,passdata)
+      else
+        is_swap=func(objs(half)%obj,objs(half+1)%obj,passdata)
+      endif
       is_changed=list%num/=num.or.list%list_version_/=version
       ! nothing to do if the two halves are already in the correct order
       if(is_changed.or..not.is_swap)return
@@ -883,7 +1187,11 @@ module m_unlimited_polymorphic_linkedlist
       do i=1,size(objs)
         if(left>half)exit ! the rest of the right half is already in place
         if(right<=size(objs))then
-          is_swap=func(work(left)%obj,objs(right)%obj,passdata)
+          if(is_comp)then
+            is_swap=func(objs(right)%obj,work(left)%obj,passdata)
+          else
+            is_swap=func(work(left)%obj,objs(right)%obj,passdata)
+          endif
           is_changed=list%num/=num.or.list%list_version_/=version
           if(is_changed)return
           if(is_swap)then
@@ -911,6 +1219,53 @@ module m_unlimited_polymorphic_linkedlist
       enddo
     end subroutine
     !--------------------------------
+    recursive subroutine list_remove_if(self,pred,passdata,n_removed)
+      !! delete all elements for which `pred` returns TRUE. Operators which point to other elements stay there
+      !!
+      !! `pred` is called once for each element in the order from the head, before any element is deleted.
+      !!
+      !! `pred` must not add elements to this list or delete them. If it does, an error is shown and `remove_if`
+      !! deletes no element.
+      class(list_type),intent(inout),target :: self
+      procedure(list_pred_func) :: pred !! function which has the `list_pred_func` interface
+      class(*),intent(in),optional :: passdata !! additional data given to `pred`
+      integer,intent(out),optional :: n_removed !! number of deleted elements
+      type(list_type) :: removed
+      logical,allocatable :: is_removed(:)
+      type(node),pointer :: inode,nxt,bef
+      integer(int64) :: version
+      integer :: num,i
+      num=self%num
+      version=self%list_version_
+      allocate(is_removed(num))
+      inode=>self%head
+      do i=1,num
+        is_removed(i)=pred(inode%obj,passdata)
+        if(self%num/=num.or.self%list_version_/=version)then
+          ! `inode` may be deallocated here
+          write(error_unit,'("ERROR: the list was changed by the function given to `remove_if`")')
+          write(error_unit,'("ERROR: fail to remove the elements")')
+          if(present(n_removed))n_removed=0
+          return
+        endif
+        inode=>inode%nxt
+      enddo
+      ! move the elements to another list, and deallocate them last, since their finalizers may use this list
+      call list_nullify(removed)
+      inode=>self%head
+      do i=1,num
+        nxt=>inode%nxt
+        if(is_removed(i))then
+          call list_unlink(self,inode)
+          bef=>removed%list_tail_
+          call list_link(removed,inode,bef)
+        endif
+        inode=>nxt
+      enddo
+      if(present(n_removed))n_removed=removed%num
+      call list_remove_all(removed)
+    end subroutine
+    !--------------------------------
     recursive subroutine list_apply(self,applyproc,passdata,parallel)
       !! call `applyproc` for each element of the list
       !!
@@ -918,7 +1273,7 @@ module m_unlimited_polymorphic_linkedlist
       !! threads of OpenMP in any order. This library must be compiled with OpenMP (`-fopenmp`) for that.
       !! Otherwise `parallel` has no effect.
       !!
-      !! `applyproc` must not append elements to this list or delete them. If it does, an error is shown and the
+      !! `applyproc` must not add elements to this list or delete them. If it does, an error is shown and the
       !! rest of the elements are not processed. This can not be detected safely if `parallel` is TRUE.
       !!
       !! If `parallel` is TRUE, `applyproc` is called by several threads at the same time. Use `critical` or

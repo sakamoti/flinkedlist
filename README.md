@@ -10,6 +10,25 @@
     - this module define the linked list with node `type,abstract :: node_t`.
     - user must define your own extends type of `node_t`.
 
+## Which module to use
+The two modules differ in where the links to the neighboring elements are stored.
+
+- `m_unlimited_polymorphic_linkedlist` is a non-intrusive list. The links are in an internal node which points to your data, like `GList` of GLib. Your data types need no change.
+- `m_linkedlist` is an intrusive list. The links are in your own type, since it extends `node_t`. This is similar to `struct list_head` of the Linux kernel, but the list has copies of the nodes you append.
+
+Both modules can hold elements of different types in one list.
+
+| | `m_unlimited_polymorphic_linkedlist` | `m_linkedlist` |
+|---|---|---|
+| Use it when | you want to store built-in types or existing types as they are | you design the types of the elements, and they share type-bound procedures |
+| Preparation | nothing | define types which extend `node_t` |
+| Use of a value | `select type` for each type | `select type` for each type, or only for your base type to call its type-bound procedures |
+| Useful operations | sort, show all elements, convert to an array | pop from both ends, insert and remove by index, join two lists |
+| Iteration | any number of positions at the same time | one position for each list |
+| Deallocation | automatic | call `clear` |
+
+For example, `m_linkedlist` is suitable for a queue, a stack, or a list of shapes which have their own `area` function.
+
 ## Build
 This repository is built using [fpm](https://fpm.fortran-lang.org/en/index.html).
 You can also use this library by compiling `f90` code with your main program source code, since it is no dependency other than fortran code.

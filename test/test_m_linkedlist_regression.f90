@@ -10,6 +10,9 @@ program test_m_linkedlist_regression
     call extend_with_empty()
     call modify_after_extend()
     call append_copied_node()
+    call assign_whole_node()
+    call assign_node_to_variable()
+    call assign_node_array()
     call extend_by_itself()
     call assign_list()
     call pop_nodes()
@@ -80,6 +83,85 @@ program test_m_linkedlist_regression
       call list%append(node)
       call check(list, [1,2,3,2], "append: copied node to a non-empty list")
       call list%clear()
+    end subroutine
+
+    subroutine assign_whole_node()
+      !! assignment to a node in a list must change its value only
+      type(list_t) :: list
+      type(i32node_t) :: node
+      integer :: i, values(4)
+      values = [1,2,3,4]
+      call fill(list, values)
+      do i=1,4
+        values(i) = 10*i
+        node%idx = values(i)
+        call set_node(list, i, node)
+        call check(list, values, "assign node: every position")
+      end do
+      call set_node(list, 2, i32node_factory(5))
+      call check(list, [10,5,30,40], "assign node: function result")
+      call copy_node_in_list(list, from=4, to=1)
+      call check(list, [40,5,30,40], "assign node: node in the same list")
+      call list%remove(2)
+      call list%insert(1, i32node_factory(6))
+      call check(list, [6,40,30,40], "assign node: insert and remove after assignment")
+      call list%clear()
+    end subroutine
+
+    subroutine assign_node_to_variable()
+      !! a variable copied from a node in a list must not be linked to the list
+      type(list_t) :: list, other
+      type(i32node_t) :: node
+      class(node_t), pointer :: node_ptr
+      call fill(list, [1,2,3])
+      call list%get_nodeclass(2, node_ptr)
+      select type(node_ptr)
+      type is(i32node_t)
+        node = node_ptr
+      end select
+      call other%append(node)
+      call list%clear()
+      call check(other, [2], "assign node: variable copied from a list")
+      call other%clear()
+    end subroutine
+
+    subroutine assign_node_array()
+      !! gfortran 15.2 fails to compile this if the assignment of links is elemental
+      type(list_t) :: list
+      type(i32node_t) :: node, nodes(3), copied(3)
+      integer :: i
+      node%idx = 7
+      nodes = node
+      nodes(2)%idx = 8
+      copied = nodes
+      do i=1,3
+        call list%append(copied(i))
+      end do
+      call check(list, [7,8,7], "assign node: array")
+      call list%clear()
+    end subroutine
+
+    subroutine set_node(list, loc, node)
+      class(list_t), intent(inout) :: list
+      integer, intent(in) :: loc
+      type(i32node_t), intent(in) :: node
+      class(node_t), pointer :: node_ptr
+      call list%get_nodeclass(loc, node_ptr)
+      select type(node_ptr)
+      type is(i32node_t)
+        node_ptr = node
+      end select
+    end subroutine
+
+    subroutine copy_node_in_list(list, from, to)
+      class(list_t), intent(inout) :: list
+      integer, intent(in) :: from, to
+      class(node_t), pointer :: node_ptr
+      call list%get_nodeclass(from, node_ptr)
+      select type(node_ptr)
+      type is(i32node_t)
+        call set_node(list, to, node_ptr)
+      end select
     end subroutine
 
     subroutine extend_by_itself()

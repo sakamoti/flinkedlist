@@ -5,9 +5,23 @@ module m_linkedlist
 
     public node_t, list_t
 
+    type,private :: link_t
+        !! links to the neighboring nodes. They belong to the position in a list, not to the value
+        !! of a node, so that they are not changed by an assignment to the node.
+        class(node_t),pointer :: nxt => null()
+        class(node_t),pointer :: bef => null()
+    contains
+        procedure,private :: keep => link_t_keep
+        generic,public :: assignment(=) => keep
+    end type
+
     type,abstract :: node_t
-        class(node_t),pointer,private :: nxt => null()
-        class(node_t),pointer,private :: bef => null()
+        !! base type of nodes
+        !!
+        !! @note
+        !! In a pure procedure, gfortran 15.2 can not compile `r = your_node_t(x=x)`, where `r` is
+        !! `type(your_node_t)`. Assign each component (`r%x = x`) instead.
+        type(link_t),private :: link = link_t()
     end type
 
     type :: list_t
@@ -50,6 +64,13 @@ module m_linkedlist
 
     contains
 
+    pure subroutine link_t_keep(left, right)
+        !! assignment which does not change `left`
+        ! not `elemental`, since gfortran 15.2 fails to compile an assignment to an array of nodes
+        class(link_t),intent(inout) :: left
+        class(link_t),intent(in) :: right
+    end subroutine
+
     integer(int64) function get_the_numver_of_entries(self)
         class(list_t),intent(in) :: self
         get_the_numver_of_entries = self%n_elements
@@ -78,19 +99,19 @@ module m_linkedlist
         !! The current node moves to the next one if it is detached.
         class(list_t), intent(inout) :: self
         class(node_t), pointer, intent(in) :: node_ptr
-        if(associated(self%current_node, node_ptr)) self%current_node => node_ptr%nxt
-        if(associated(node_ptr%bef))then
-            node_ptr%bef%nxt => node_ptr%nxt
+        if(associated(self%current_node, node_ptr)) self%current_node => node_ptr%link%nxt
+        if(associated(node_ptr%link%bef))then
+            node_ptr%link%bef%link%nxt => node_ptr%link%nxt
         else
-            self%head => node_ptr%nxt
+            self%head => node_ptr%link%nxt
         end if
-        if(associated(node_ptr%nxt))then
-            node_ptr%nxt%bef => node_ptr%bef
+        if(associated(node_ptr%link%nxt))then
+            node_ptr%link%nxt%link%bef => node_ptr%link%bef
         else
-            self%tail => node_ptr%bef
+            self%tail => node_ptr%link%bef
         end if
-        node_ptr%nxt => null()
-        node_ptr%bef => null()
+        node_ptr%link%nxt => null()
+        node_ptr%link%bef => null()
         self%n_elements = self%n_elements - 1
     end subroutine
 
@@ -104,7 +125,7 @@ module m_linkedlist
         node_ptr => right%head
         do while(associated(node_ptr))
             call copied%append(node_ptr)
-            node_ptr => node_ptr%nxt
+            node_ptr => node_ptr%link%nxt
         end do
         call left%clear()
         left%head => copied%head
@@ -118,15 +139,15 @@ module m_linkedlist
         class(node_t),pointer :: node_copy
         allocate(node_copy,source=node)
         ! `node` may be a copy of a node in a list, so that its links must be reset
-        node_copy%nxt => null()
-        node_copy%bef => null()
+        node_copy%link%nxt => null()
+        node_copy%link%bef => null()
         ! add data to the tail position
         if(.not.associated(self%tail))then
             self%head => node_copy
             self%tail => node_copy
         else
-            node_copy%bef => self%tail
-            self%tail%nxt => node_copy
+            node_copy%link%bef => self%tail
+            self%tail%link%nxt => node_copy
             self%tail => node_copy
         endif
         self%n_elements = self%n_elements + 1
@@ -146,8 +167,8 @@ module m_linkedlist
             self%head => extend_list%head
             self%tail => extend_list%tail
         else
-            self%tail%nxt => extend_list%head
-            extend_list%head%bef => self%tail
+            self%tail%link%nxt => extend_list%head
+            extend_list%head%link%bef => self%tail
             self%tail => extend_list%tail
         end if
         self%n_elements = self%n_elements + extend_list%n_elements
@@ -177,21 +198,21 @@ module m_linkedlist
             return
         end if
         if(loc==1)then
-            node_copy%bef => null()
-            node_copy%nxt => self%head
+            node_copy%link%bef => null()
+            node_copy%link%nxt => self%head
             self%head => node_copy
-            node_copy%nxt%bef => node_copy
+            node_copy%link%nxt%link%bef => node_copy
             self%n_elements = self%n_elements + 1
             return
         end if
         node_ptr => self%head
         do i=2,loc-1
-            node_ptr => node_ptr%nxt
+            node_ptr => node_ptr%link%nxt
         end do
-        node_copy%bef => node_ptr
-        node_copy%nxt => node_ptr%nxt
-        node_ptr%nxt%bef => node_copy
-        node_ptr%nxt => node_copy
+        node_copy%link%bef => node_ptr
+        node_copy%link%nxt => node_ptr%link%nxt
+        node_ptr%link%nxt%link%bef => node_copy
+        node_ptr%link%nxt => node_copy
         self%n_elements = self%n_elements + 1
     end subroutine
 
@@ -200,7 +221,7 @@ module m_linkedlist
         class(node_t),pointer :: node_ptr, node_ptr_nxt
         node_ptr => self%head
         do while(associated(node_ptr)) 
-            node_ptr_nxt => node_ptr%nxt
+            node_ptr_nxt => node_ptr%link%nxt
             deallocate(node_ptr)
             self%n_elements = self%n_elements - 1
             node_ptr => node_ptr_nxt
@@ -224,7 +245,7 @@ module m_linkedlist
         else
             node_ptr => self%head
             do i=2,loc
-                node_ptr => node_ptr%nxt
+                node_ptr => node_ptr%link%nxt
             end do
         end if
         call self%unlink(node_ptr)
@@ -244,7 +265,7 @@ module m_linkedlist
         end if
         node_ptr => self%head
         do i=2,loc
-            node_ptr => node_ptr%nxt
+            node_ptr => node_ptr%link%nxt
         end do
     end subroutine
 
@@ -277,8 +298,8 @@ module m_linkedlist
           if(present(status)) status = 1
           return
         end if
-        if(associated(self%current_node%nxt))then
-          self%current_node => self%current_node%nxt
+        if(associated(self%current_node%link%nxt))then
+          self%current_node => self%current_node%link%nxt
           i_status = 0
         else
           self%current_node => null()
@@ -297,8 +318,8 @@ module m_linkedlist
           if(present(status)) status = 1
           return
         end if
-        if(associated(self%current_node%bef))then
-          self%current_node => self%current_node%bef
+        if(associated(self%current_node%link%bef))then
+          self%current_node => self%current_node%link%bef
           i_status = 0
         else
           self%current_node => null()

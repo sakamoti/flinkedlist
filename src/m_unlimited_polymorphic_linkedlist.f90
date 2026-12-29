@@ -120,6 +120,8 @@ module m_unlimited_polymorphic_linkedlist
     type(node),pointer,private :: list_tail_=>null() !! list tail
     integer,private :: num=0         !! number of elements in the list
     integer(int64),private :: list_version_=0 !! changed when elements are removed. 0 if no element was ever added
+    ! This is separate from `list_version_`, since the list can be sorted in the procedure given to `apply` or `sort`.
+    integer(int64),private :: list_n_sorts_=0 !! number of times the elements were sorted
     contains
       final :: list_final !! destructor of list_type
       ! `recursive` with `elemental` is a feature of Fortran 2018, so that there is a procedure for each rank
@@ -989,7 +991,7 @@ module m_unlimited_polymorphic_linkedlist
     end function
     !--------------------------------
     recursive subroutine list_showall(self,showproc,passdata,fid)
-      !! show all elements of the list
+      !! show all elements of the list with their indexes. The index is 1 for the head
       class(list_type),intent(in),target :: self !! list
       procedure(obj_show_proc),optional :: showproc !! routine to show user defined types
       class(*),intent(in),optional :: passdata !! additional data used to show elements
@@ -1004,7 +1006,7 @@ module m_unlimited_polymorphic_linkedlist
       call ipt%init(self)
       do i=1,self%num
         write(fileid,'(1X,"Item ",I0,"/",I0,";",2X)',advance="no") &
-          self%num-i+1,self%num
+          i,self%num
         call self%show(ipt,showproc=showproc,passdata=passdata,fid=fileid)
         call ipt%next()
       enddo
@@ -1146,6 +1148,7 @@ module m_unlimited_polymorphic_linkedlist
         inode%obj=>objs(i)%obj
         inode=>inode%nxt
       enddo
+      self%list_n_sorts_=self%list_n_sorts_+1
     end subroutine
     !--------------------------------
     recursive subroutine sort_objects(list,num,version,objs,work,func,is_comp,is_changed,passdata)
@@ -1224,8 +1227,8 @@ module m_unlimited_polymorphic_linkedlist
       !!
       !! `pred` is called once for each element in the order from the head, before any element is deleted.
       !!
-      !! `pred` must not add elements to this list or delete them. If it does, an error is shown and `remove_if`
-      !! deletes no element.
+      !! `pred` must not add elements to this list, delete them or sort the list. If it does, an error is shown and
+      !! `remove_if` deletes no element.
       class(list_type),intent(inout),target :: self
       procedure(list_pred_func) :: pred !! function which has the `list_pred_func` interface
       class(*),intent(in),optional :: passdata !! additional data given to `pred`
@@ -1233,16 +1236,17 @@ module m_unlimited_polymorphic_linkedlist
       type(list_type) :: removed
       logical,allocatable :: is_removed(:)
       type(node),pointer :: inode,nxt,bef
-      integer(int64) :: version
+      integer(int64) :: version,n_sorts
       integer :: num,i
       num=self%num
       version=self%list_version_
+      n_sorts=self%list_n_sorts_
       allocate(is_removed(num))
       inode=>self%head
       do i=1,num
         is_removed(i)=pred(inode%obj,passdata)
-        if(self%num/=num.or.self%list_version_/=version)then
-          ! `inode` may be deallocated here
+        if(self%num/=num.or.self%list_version_/=version.or.self%list_n_sorts_/=n_sorts)then
+          ! `inode` may be deallocated here, or `is_removed` belongs to the old order
           write(error_unit,'("ERROR: the list was changed by the function given to `remove_if`")')
           write(error_unit,'("ERROR: fail to remove the elements")')
           if(present(n_removed))n_removed=0

@@ -180,6 +180,17 @@ module polymorphic_regression_types
       call sorted_list%push_front(98)
     end function
 
+    logical function is_even_with_sort(obj,passdata)
+      !! for `remove_if`. `sorted_list` is sorted at the call of the number `passdata`
+      class(*),intent(in) :: obj
+      class(*),intent(in),optional :: passdata
+      is_even_with_sort=is_even(obj)
+      select type(passdata)
+      type is(integer)
+        if(n_compared==passdata)call sorted_list%sort(comp=is_less_tens)
+      end select
+    end function
+
     logical function is_not_integer(obj,passdata)
       class(*),intent(in) :: obj
       class(*),intent(in),optional :: passdata
@@ -222,6 +233,14 @@ module polymorphic_regression_types
         call obj%append(0)
         call obj%apply(add_value,passdata=passdata)
       end select
+    end subroutine
+
+    subroutine add_value_with_sort(obj,passdata)
+      !! sort the list at the first element
+      class(*),intent(inout) :: obj
+      class(*),intent(in),optional :: passdata
+      call add_value(obj,passdata)
+      if(n_applied==1)call applied_list%sort(comp=is_less_tens)
     end subroutine
 
     subroutine add_value_with_append(obj,passdata)
@@ -336,6 +355,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
   call pop_elements()
   call remove_if_with_operators()
   call remove_if_with_change_of_list()
+  call remove_if_with_sort_in_function()
+  call apply_with_sort_in_procedure()
   call remove_if_with_finalizer()
   call splice_lists()
   call sort_with_comp()
@@ -1290,6 +1311,38 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       sorted_list=>null()
     end subroutine
 
+    subroutine remove_if_with_sort_in_function()
+      !! no element must be deleted if the function sorts the list, since the results belong to the old order
+      type(list_type),target :: list
+      integer :: i,n
+      sorted_list=>list
+      do i=1,4
+        call list%clear()
+        call fill(list,[41,12,33,24])
+        n_compared=0
+        n=-1
+        call list%remove_if(is_even_with_sort,passdata=i,n_removed=n)
+        if(n/=0)call fail("remove_if: number of elements after a sort in the function")
+        if(n_compared/=i)call fail("remove_if: calls after a sort in the function")
+        call check(list,[12,24,33,41],"remove_if: sort in the function")
+      end do
+      call list%remove_if(is_even)
+      call check(list,[33,41],"remove_if: after a sort in the function")
+      sorted_list=>null()
+    end subroutine
+
+    subroutine apply_with_sort_in_procedure()
+      !! all elements must be processed once, even if the procedure sorts the list
+      type(list_type),target :: list
+      call fill(list,[41,12,33,24])
+      applied_list=>list
+      n_applied=0
+      call list%apply(add_value_with_sort)
+      if(n_applied/=4)call fail("apply: number of calls after a sort")
+      call check(list,[13,25,34,42],"apply: sort in the procedure")
+      applied_list=>null()
+    end subroutine
+
     subroutine remove_if_with_finalizer()
       !! the finalizers of the deleted elements delete the head of the same list
       type(list_type),target :: list
@@ -1365,11 +1418,12 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine show_contents()
       type(list_type),target :: list
+      ! the number is the index of the element, which is 1 for the head
       character(len=80),parameter :: expected(12)=[character(len=80) :: &
-        " Item 12/12;   1", " Item 11/12;   2", " Item 10/12;   3", " Item 9/12;   4", &
-        " Item 8/12;   T", " Item 7/12;   abc", " Item 6/12;   1.50000000", " Item 5/12;   2.5000000000000000", &
-        " Item 4/12;   3.50000000000000000000000000000000000", " Item 3/12;   (1.00000000,2.00000000)", &
-        " Item 2/12;   (3.0000000000000000,4.0000000000000000)", " Item 1/12;   unrecognised item"]
+        " Item 1/12;   1", " Item 2/12;   2", " Item 3/12;   3", " Item 4/12;   4", &
+        " Item 5/12;   T", " Item 6/12;   abc", " Item 7/12;   1.50000000", " Item 8/12;   2.5000000000000000", &
+        " Item 9/12;   3.50000000000000000000000000000000000", " Item 10/12;   (1.00000000,2.00000000)", &
+        " Item 11/12;   (3.0000000000000000,4.0000000000000000)", " Item 12/12;   unrecognised item"]
       character(len=80) :: line
       type :: other_type
         integer :: i=0

@@ -85,6 +85,8 @@ module m_linkedlist
         class(node_t),pointer,private :: list_tail_ => null()
         class(node_t),pointer,private :: current_node => null() ! for iteration
         integer(int64),private :: n_changes_ = 0 ! number of times nodes were added or removed
+        ! This is separate from `n_changes_`, since the list can be sorted in the procedure given to `apply` or `sort`.
+        integer(int64),private :: n_sorts_ = 0 ! number of times the nodes were sorted
         integer,private :: warning_output_unit = error_unit
     contains
         ! private procedures
@@ -668,6 +670,7 @@ module m_linkedlist
         end do
         self%list_head_ => nodes(1)%ptr
         self%list_tail_ => bef
+        self%n_sorts_ = self%n_sorts_ + 1
     end subroutine
 
     recursive subroutine sort_nodes(list, n_changes, nodes, work, comp, is_changed, passdata)
@@ -722,8 +725,8 @@ module m_linkedlist
         !!
         !! `pred` is called once for each node in the order from the head, before any node is deallocated.
         !!
-        !! `pred` must not add nodes to this list or remove them. If it does, a warning is shown and `remove_if`
-        !! deallocates no node.
+        !! `pred` must not add nodes to this list, remove them or sort the list. If it does, a warning is shown and
+        !! `remove_if` deallocates no node.
         class(list_t),intent(inout),target :: self
         procedure(node_pred_func) :: pred !! function which has the `node_pred_func` interface
         class(*),intent(in),optional :: passdata !! additional data given to `pred`
@@ -731,15 +734,16 @@ module m_linkedlist
         type(list_t) :: removed
         logical,allocatable :: is_removed(:)
         class(node_t),pointer :: node_ptr, nxt
-        integer(int64) :: n_changes
+        integer(int64) :: n_changes, n_sorts
         integer :: i
         n_changes = self%n_changes_
+        n_sorts = self%n_sorts_
         allocate(is_removed(self%n_elements))
         node_ptr => self%list_head_
         do i=1,size(is_removed)
             is_removed(i) = pred(node_ptr, passdata)
-            if(self%n_changes_/=n_changes)then
-                ! `node_ptr` may be deallocated here
+            if(self%n_changes_/=n_changes .or. self%n_sorts_/=n_sorts)then
+                ! `node_ptr` may be deallocated here, or `is_removed` belongs to the old order
                 write(self%warning_output_unit,'("REMOVE WARNING :: the list was changed by `pred`. No node is removed")')
                 if(present(n_removed)) n_removed = 0
                 return

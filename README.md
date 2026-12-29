@@ -322,7 +322,7 @@ Please check these codes for more examples.
   - Elements taken by `pop_front` or `pop_back` must be deallocated by the caller (`deallocate(ptr)`).
   - `b = a` copies all elements. If `a` is not used any more, use `call b%clear()` and `call b%splice(a)` to move them without copying.
   - The function given to `sort` must decide the order of any two elements, since not all pairs are compared. If a list has data of several types, decide also the order between the types, for example numbers before strings. If the function returns `.false.` for such pairs, the numbers may not be sorted, either. The function must not add elements to the list or delete them. If it does, an error is shown and the list is not sorted.
-  - The function given to `remove_if` must not add elements to the list or delete them, either. If it does, an error is shown and `remove_if` deletes no element.
+  - The function given to `remove_if` must not add elements to the list, delete them or sort the list. If it does, an error is shown and `remove_if` deletes no element.
   - The procedure given to `apply` must not add elements to the list or delete them. If it does, an error is shown and the rest of the elements are not processed. With `parallel=.true.`, the program may crash instead.
   - With `parallel=.true.`, the procedure given to `apply` is called by several threads at the same time, and the order of the elements is not fixed. Change only the element (`obj`) and local variables in it, or use `critical` or `atomic` of OpenMP. A local variable with the `save` attribute or an initial value (`integer :: i = 0`) is shared by all threads.
 - `m_linkedlist.f90`
@@ -369,4 +369,5 @@ The names of version 1.0 are deprecated. They still work as before, and will be 
 
 - `append` adds an element to the head in `m_unlimited_polymorphic_linkedlist`, but to the tail in `m_linkedlist`.
 - `func` and `comp` of `sort` have the opposite meanings. `func(one, two)` is `.true.` if the two elements must be swapped, and `comp(one, two)` is `.true.` if they are in the correct order. Exchange `one` and `two` in your function (such as `one > two` to `one < two`), and give it with `comp=`. A function without `comp=` is still used as `func`.
+- `showall` shows each element with its index, which is 1 for the head. In version 1.0, the numbers were in the opposite order.
 - If your type extends `list_type` or `list_t`, its own components and procedures can not have the new names, such as `size`.

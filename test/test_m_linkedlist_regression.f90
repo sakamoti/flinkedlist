@@ -151,6 +151,17 @@ module linkedlist_regression_types
         call changed_list%push_front(i32node_factory(98))
     end function
 
+    logical function is_odd_with_sort(node, passdata)
+        !! for `remove_if`. `changed_list` is sorted at the call of the number `passdata`.
+        class(node_t),intent(in) :: node
+        class(*),intent(in),optional :: passdata
+        is_odd_with_sort = is_odd(node)
+        select type(passdata)
+        type is(integer)
+            if(n_compared==passdata) call changed_list%sort(comp=is_less_tens)
+        end select
+    end function
+
     recursive subroutine add_one(node, passdata)
         !! add 1 to the value of the node, or to all nodes of the inner list
         class(node_t),intent(inout) :: node
@@ -164,6 +175,14 @@ module linkedlist_regression_types
             call node%children%push_back(i32node_factory(0))
             call node%children%apply(add_one)
         end select
+    end subroutine
+
+    subroutine add_one_with_sort(node, passdata)
+        !! sort the list at the first node
+        class(node_t),intent(inout) :: node
+        class(*),intent(in),optional :: passdata
+        call add_one(node)
+        if(n_applied==1) call changed_list%sort(comp=is_less_tens)
     end subroutine
 
     subroutine add_one_with_erase(node, passdata)
@@ -220,6 +239,8 @@ program test_m_linkedlist_regression
     call erase_current_node_in_finalizer()
     call remove_nodes_by_condition()
     call remove_if_with_change_of_list()
+    call remove_if_with_sort_in_function()
+    call apply_with_sort_in_procedure()
     call remove_if_with_finalizer()
     call sort_nodes()
     call sort_with_change_of_list()
@@ -931,6 +952,40 @@ program test_m_linkedlist_regression
         if(n_compared /= i) call fail("remove_if: calls after a change of the list")
         call check(list, [98,2,3,4], "remove_if: change of the list in the function")
       end do
+      changed_list => null()
+      call list%clear()
+    end subroutine
+
+    subroutine remove_if_with_sort_in_function()
+      !! no node must be removed if the function sorts the list, since the links are followed in the old order
+      type(list_t), target :: list
+      integer :: i, n
+      changed_list => list
+      do i=1,4
+        call list%clear()
+        call fill(list, [41,12,33,24])
+        n_compared = 0
+        n = -1
+        call list%remove_if(is_odd_with_sort, passdata=i, n_removed=n)
+        if(n /= 0) call fail("remove_if: number of elements after a sort in the function")
+        if(n_compared /= i) call fail("remove_if: calls after a sort in the function")
+        call check(list, [12,24,33,41], "remove_if: sort in the function")
+      end do
+      call list%remove_if(is_odd)
+      call check(list, [12,24], "remove_if: after a sort in the function")
+      changed_list => null()
+      call list%clear()
+    end subroutine
+
+    subroutine apply_with_sort_in_procedure()
+      !! all nodes must be processed once, even if the procedure sorts the list
+      type(list_t), target :: list
+      call fill(list, [41,12,33,24])
+      changed_list => list
+      n_applied = 0
+      call list%apply(add_one_with_sort)
+      if(n_applied /= 4) call fail("apply: number of calls after a sort")
+      call check(list, [13,25,34,42], "apply: sort in the procedure")
       changed_list => null()
       call list%clear()
     end subroutine

@@ -43,7 +43,9 @@ program main
     write(output_unit,fmt=cputime_format_str) te-ts
 
     call list%pop_tail(node_ptr)
+    deallocate(node_ptr)         ! a node taken out of the list must be deallocated
     call list%pop_head(node_ptr)
+    deallocate(node_ptr)
     write(output_unit,*) "!-----------------------------------"
     write(output_unit,*) "After popright and popleft:",list%entries()
     call show_with_ptr_head_to_tail(list)

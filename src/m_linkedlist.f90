@@ -19,6 +19,11 @@ module m_linkedlist
         !! base type of nodes
         !!
         !! @note
+        !! Do not pass a node in a list to an `intent(out)` argument. Its links are initialized, so that
+        !! the list is cut there. Use `intent(inout)`, or make the new value in another variable and
+        !! assign it to the node (`node = new_value`), since an assignment does not change the links.
+        !!
+        !! @note
         !! gfortran 15.2 can not compile some assignments to nodes, since the links have their own
         !! assignment.
         !!
@@ -35,10 +40,14 @@ module m_linkedlist
         !! doubly linked list of nodes which extend `node_t`
         !!
         !! @note
-        !! Nodes are not deallocated automatically. Call `clear` before a list goes out of scope.
+        !! Nodes are not deallocated automatically. Call `clear` before a list goes out of scope, and
+        !! before it is passed to an `intent(out)` argument.
         !!
         !! @note
         !! `b = a` copies all nodes. If `b` is allocatable, allocate it before the assignment.
+        !! Do not use it in the finalizer of a node, since it can be a recursive call.
+        ! There is no finalizer. If a node has a list as its component, `append` copies only the pointers of
+        ! the inner list, so that a finalizer would deallocate the inner nodes twice.
         integer(int64),private :: n_elements = 0
         class(node_t),pointer,private :: head => null()
         class(node_t),pointer,private :: tail => null()
@@ -46,14 +55,14 @@ module m_linkedlist
         integer,private :: warning_output_unit = error_unit
     contains
         ! private procedures
-        procedure,private :: get_current_node_ptr => list_t_get_current_node_ptr
-        procedure,private :: get_current_node_allocatable => list_t_get_current_node_allocatable
-        procedure,private :: get_node_ptr => list_t_get_node_ptr
-        procedure,private :: get_node_allocatable => list_t_get_node_allocatable
+        procedure,non_overridable,private :: get_current_node_ptr => list_t_get_current_node_ptr
+        procedure,non_overridable,private :: get_current_node_allocatable => list_t_get_current_node_allocatable
+        procedure,non_overridable,private :: get_node_ptr => list_t_get_node_ptr
+        procedure,non_overridable,private :: get_node_allocatable => list_t_get_node_allocatable
         procedure,non_overridable,private :: nullify => list_t_nullify
         procedure,non_overridable,private :: list_t_copy
         ! public procedures
-        procedure,non_overridable,public :: entries => get_the_numver_of_entries
+        procedure,non_overridable,public :: entries => list_t_entries
         procedure,non_overridable,public :: pop_tail => list_t_pop_tail
         procedure,non_overridable,public :: pop_head => list_t_pop_head
         procedure,non_overridable,public :: append => list_t_append
@@ -80,9 +89,10 @@ module m_linkedlist
         class(link_t),intent(in) :: right
     end subroutine
 
-    integer(int64) function get_the_numver_of_entries(self)
+    integer(int64) function list_t_entries(self)
+        !! number of nodes in the list
         class(list_t),intent(in) :: self
-        get_the_numver_of_entries = self%n_elements
+        list_t_entries = self%n_elements
     end function
 
     subroutine list_t_pop_tail(self, node_ptr)
@@ -126,11 +136,17 @@ module m_linkedlist
 
     impure elemental subroutine list_t_copy(left, right)
         !! copy all nodes. The nodes which `left` has are deallocated.
+        ! not `recursive`, since `recursive` with `elemental` is a feature of Fortran 2018
         class(list_t), intent(inout) :: left
         type(list_t), intent(in) :: right
         type(list_t) :: copied
         class(node_t), pointer :: node_ptr
-        ! copy before `clear`, since `left` and `right` may be the same list
+        ! do nothing if both are the same list. `right` must be kept, since it is used again for the other
+        ! elements in an assignment to an array such as `a = a(1)`
+        if(associated(left%head, right%head)) return
+        ! `copied` keeps its old value with an option such as `-fno-automatic`
+        call copied%nullify()
+        ! copy before `clear`, since `right` may be in a node of `left`
         node_ptr => right%head
         do while(associated(node_ptr))
             call copied%append(node_ptr)
@@ -143,6 +159,7 @@ module m_linkedlist
     end subroutine
 
     subroutine list_t_append(self, node)
+        !! add a copy of `node` to the tail of the list
         class(list_t),intent(inout) :: self
         class(node_t),intent(in) :: node
         class(node_t),pointer :: node_copy
@@ -163,6 +180,8 @@ module m_linkedlist
     end subroutine
 
     subroutine list_t_extend(self, extend_list)
+        !! move all nodes of `extend_list` to the tail of the list without copying them.
+        !! `extend_list` becomes empty.
         class(list_t),intent(inout) :: self
         class(list_t),intent(inout) :: extend_list
         if(extend_list%entries()==0)then
@@ -185,8 +204,8 @@ module m_linkedlist
     end subroutine
 
     subroutine list_t_nullify(self)
+        !! make the list empty without deallocating its nodes
         class(list_t),intent(inout) :: self
-        ! nullify extend_list
         self%head => null()
         self%tail => null()
         self%current_node => null()
@@ -194,18 +213,19 @@ module m_linkedlist
     end subroutine
 
     subroutine list_t_insert(self, loc, node)
+        !! insert a copy of `node` before the node at `loc`, so that the copy is at `loc`.
+        !! `loc` must be the position of an existing node. Use `append` to add a node to the tail.
         class(list_t),intent(inout) :: self
         integer,intent(in) :: loc
         class(node_t),intent(in) :: node
         class(node_t),pointer :: node_ptr
         class(node_t),pointer :: node_copy
         integer :: i
-        allocate(node_copy,source=node)
-        ! add data to the tail position
         if(loc<=0 .or. self%n_elements < loc)then
             write(self%warning_output_unit,'("INSERT WARNING :: index[",i0,"] is out of range[",i0,"]")') loc,self%n_elements
             return
         end if
+        allocate(node_copy,source=node)
         if(loc==1)then
             node_copy%node_link_%bef => null()
             node_copy%node_link_%nxt => self%head
@@ -226,19 +246,18 @@ module m_linkedlist
     end subroutine
 
     recursive subroutine list_t_clear(self)
-        !! deallocate all nodes. The finalizer of a node may call `clear` of another list.
+        !! deallocate all nodes. The finalizer of a node may use this list, which is already empty, or
+        !! call `clear` of another list.
         class(list_t),intent(inout) :: self
         class(node_t),pointer :: node_ptr, node_ptr_nxt
         node_ptr => self%head
-        do while(associated(node_ptr)) 
+        ! make the list empty first, so that a finalizer can not reach deallocated nodes
+        call self%nullify()
+        do while(associated(node_ptr))
             node_ptr_nxt => node_ptr%node_link_%nxt
             deallocate(node_ptr)
-            self%n_elements = self%n_elements - 1
             node_ptr => node_ptr_nxt
         end do
-        self%head => null()
-        self%tail => null()
-        self%current_node => null()
     end subroutine
 
     recursive subroutine list_t_remove_idx(self, loc)
@@ -264,7 +283,8 @@ module m_linkedlist
     end subroutine
 
     subroutine list_t_get_node_ptr(self, loc, node_ptr)
-        !! `node_ptr` is null if `loc` is out of range
+        !! get a pointer to the node at `loc`. `node_ptr` is null if `loc` is out of range.
+        !! This follows the links from the head, so that `next` is faster to visit all nodes.
         class(list_t),intent(inout) :: self
         integer,intent(in) :: loc
         class(node_t),pointer,intent(inout) :: node_ptr
@@ -280,8 +300,11 @@ module m_linkedlist
         end do
     end subroutine
 
-    subroutine list_t_get_node_allocatable(self, loc, node_allocatable)
-        !! `node_allocatable` is not allocated if `loc` is out of range
+    recursive subroutine list_t_get_node_allocatable(self, loc, node_allocatable)
+        !! get a copy of the node at `loc`. `node_allocatable` is not allocated if `loc` is out of range.
+        !! If the node has a list as its component, the elements of the inner list are not copied but shared.
+        !! Get a pointer to such a node instead.
+        ! `recursive`, since the finalizer of the old value may call this for another list
         class(list_t),intent(inout) :: self
         integer,intent(in) :: loc
         class(node_t),allocatable,intent(inout) :: node_allocatable
@@ -292,18 +315,21 @@ module m_linkedlist
     end subroutine
 
     subroutine list_t_set_current_node_to_head(self)
+        !! start an iteration from the head. There is no current node if the list is empty.
         class(list_t),intent(inout) :: self
         self%current_node => self%head
     end subroutine
 
     subroutine list_t_set_current_node_to_tail(self)
+        !! start an iteration from the tail. There is no current node if the list is empty.
         class(list_t),intent(inout) :: self
         self%current_node => self%tail
     end subroutine
 
     subroutine list_t_next_node(self, status)
+        !! move to the next node. After the tail, there is no current node.
         class(list_t),intent(inout) :: self
-        integer,intent(out),optional :: status
+        integer,intent(out),optional :: status !! 0 if there is a current node after the move, otherwise 1
         integer :: i_status
         if(.not.associated(self%current_node))then
           if(present(status)) status = 1
@@ -322,8 +348,9 @@ module m_linkedlist
     end subroutine
 
     subroutine list_t_before_node(self, status)
+        !! move to the previous node. Before the head, there is no current node.
         class(list_t),intent(inout) :: self
-        integer,intent(out),optional :: status
+        integer,intent(out),optional :: status !! 0 if there is a current node after the move, otherwise 1
         integer :: i_status
         if(.not.associated(self%current_node))then
           if(present(status)) status = 1
@@ -342,23 +369,30 @@ module m_linkedlist
     end subroutine
 
     subroutine list_t_get_current_node_ptr(self, node_ptr)
+        !! get a pointer to the current node. `node_ptr` is null if there is no current node.
         class(list_t),intent(inout) :: self
         class(node_t),pointer,intent(inout) :: node_ptr
         node_ptr => self%current_node
     end subroutine
 
-    subroutine list_t_get_current_node_allocatable(self, node_allocatable)
+    recursive subroutine list_t_get_current_node_allocatable(self, node_allocatable)
+        !! get a copy of the current node. `node_allocatable` is not allocated if there is no current node.
+        !! If the node has a list as its component, the elements of the inner list are not copied but shared.
+        !! Get a pointer to such a node instead.
+        ! `recursive`, since the finalizer of the old value may call this for another list
         class(list_t),intent(inout) :: self
         class(node_t),allocatable,intent(inout) :: node_allocatable
         class(node_t),pointer :: node_ptr
-        node_ptr => self%current_node
+        ! deallocate first, since the finalizer of the old value may remove the current node
         if(allocated(node_allocatable)) deallocate(node_allocatable)
+        node_ptr => self%current_node
         if(associated(node_ptr))then
             allocate(node_allocatable, source = node_ptr)
         end if
     end subroutine
 
     logical function list_t_is_current_node_null(self)
+        !! true if there is no current node, for example after the end of an iteration
         class(list_t), intent(in) :: self
         if(associated(self%current_node))then
             list_t_is_current_node_null = .false.

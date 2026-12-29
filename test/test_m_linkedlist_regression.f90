@@ -1,6 +1,7 @@
 module linkedlist_regression_types
     !! types for the regression tests of `m_linkedlist`
     use m_linkedlist
+    use iso_fortran_env, only : int64
     implicit none
     public
 
@@ -21,13 +22,57 @@ module linkedlist_regression_types
         final :: tree_final
     end type
 
+    type,extends(node_t) :: remover_t
+        !! the finalizer removes a node of another list
+        type(list_t),pointer :: other => null()
+    contains
+        final :: remover_final
+    end type
+
+    type,extends(node_t) :: watcher_t
+        !! the finalizer looks at the list which has this node
+        type(list_t),pointer :: list => null()
+    contains
+        final :: watcher_final
+    end type
+
+    type,extends(node_t) :: getter_t
+        !! the finalizer gets copies of the nodes of another list
+        logical :: is_active = .false.
+    contains
+        final :: getter_final
+    end type
+
     integer :: n_finalized = 0
+    integer(int64) :: n_entries = 0
 
   contains
     recursive subroutine tree_final(self)
         type(tree_t),intent(inout) :: self
         call self%children%clear()
         n_finalized = n_finalized + 1
+    end subroutine
+
+    recursive subroutine remover_final(self)
+        type(remover_t),intent(inout) :: self
+        if(associated(self%other)) call self%other%remove(1)
+    end subroutine
+
+    recursive subroutine watcher_final(self)
+        type(watcher_t),intent(inout) :: self
+        if(associated(self%list)) n_entries = self%list%entries()
+    end subroutine
+
+    recursive subroutine getter_final(self)
+        type(getter_t),intent(inout) :: self
+        type(list_t) :: list
+        class(node_t),allocatable :: node
+        if(.not.self%is_active) return
+        call list%append(page_t())
+        call list%set_current_node_to_head()
+        call list%get_nodeclass(1, node)
+        call list%get_current_nodeclass(node)
+        call list%clear()
     end subroutine
 end module
 
@@ -56,6 +101,18 @@ program test_m_linkedlist_regression
     call remove_current_node()
     call get_out_of_range()
     call status_without_current_node()
+    call insert_out_of_range()
+    call remove_out_of_range()
+    call insert_copied_node_at_head()
+    call clear_current_node()
+    call extend_with_current_node()
+    call check_status_of_before()
+    call get_copy_of_current_node()
+    call remove_in_finalizer()
+    call assign_element_to_whole_array()
+    call change_node_by_assignment()
+    call use_list_in_finalizer()
+    call get_copy_in_finalizer()
     write(output_unit,*) "test_m_linkedlist_regression: all tests passed"
 
   contains
@@ -284,6 +341,182 @@ program test_m_linkedlist_regression
       if(n_finalized /= 3) call fail("tree: remove")
       call list%clear()
       if(n_finalized /= 6) call fail("tree: clear")
+    end subroutine
+
+    subroutine insert_out_of_range()
+      type(list_t) :: list
+      call list%insert(1, i32node_factory(9))
+      call check(list, [integer ::], "insert: empty list")
+      call fill(list, [1,2])
+      call list%insert(0, i32node_factory(9))
+      call check(list, [1,2], "insert: 0")
+      call list%insert(3, i32node_factory(9))
+      call check(list, [1,2], "insert: n+1")
+      call list%clear()
+    end subroutine
+
+    subroutine remove_out_of_range()
+      type(list_t) :: list
+      call list%remove(1)
+      call check(list, [integer ::], "remove: empty list")
+      call fill(list, [1,2])
+      call list%remove(0)
+      call check(list, [1,2], "remove: 0")
+      call list%remove(3)
+      call check(list, [1,2], "remove: n+1")
+      call list%clear()
+    end subroutine
+
+    subroutine insert_copied_node_at_head()
+      type(list_t) :: list
+      class(node_t), allocatable :: node
+      call fill(list, [1,2,3])
+      call list%get_nodeclass(3, node)
+      call list%insert(1, node)
+      call check(list, [3,1,2,3], "insert: copied node at the head")
+      call list%clear()
+    end subroutine
+
+    subroutine clear_current_node()
+      type(list_t) :: list
+      call fill(list, [1,2,3])
+      call list%set_current_node_to_head()
+      call list%clear()
+      if(.not.list%is_current_node_null()) call fail("clear: current node must be null")
+    end subroutine
+
+    subroutine extend_with_current_node()
+      type(list_t) :: list, other
+      call fill(list, [1])
+      call fill(other, [2,3])
+      call other%set_current_node_to_head()
+      call list%extend(other)
+      if(.not.other%is_current_node_null()) call fail("extend: current node of the source must be null")
+      call list%clear()
+    end subroutine
+
+    subroutine check_status_of_before()
+      type(list_t) :: list
+      integer :: status
+      call fill(list, [1,2])
+      call list%set_current_node_to_tail()
+      call list%before(status)
+      if(status /= 0) call fail("before: status of a normal move")
+      call list%before(status)
+      if(status == 0) call fail("before: status at the head")
+      call list%clear()
+    end subroutine
+
+    subroutine get_copy_of_current_node()
+      type(list_t) :: list
+      class(node_t), allocatable, target :: node
+      class(node_t), pointer :: ptr
+      call fill(list, [1,2])
+      call list%set_current_node_to_tail()
+      call list%get_current_nodeclass(node)
+      if(.not.allocated(node)) call fail("get_current: allocatable")
+      ptr => node
+      if(node_value(ptr) /= 2) call fail("get_current: allocatable value")
+      call list%next()
+      call list%get_current_nodeclass(node)
+      if(allocated(node)) call fail("get_current: must not be allocated")
+      call list%clear()
+    end subroutine
+
+    subroutine remove_in_finalizer()
+      type(list_t) :: list
+      type(list_t), target :: other
+      class(node_t), pointer :: ptr
+      type(remover_t) :: node
+      call fill(other, [1,2])
+      call list%append(node)
+      call list%get_nodeclass(1, ptr)
+      select type(ptr)
+      type is(remover_t)
+        ptr%other => other
+      end select
+      call list%remove(1)
+      call check(other, [2], "remove: in a finalizer")
+      call other%clear()
+    end subroutine
+
+    subroutine assign_element_to_whole_array()
+      !! the right side is also one of the elements which are assigned
+      type(list_t) :: lists(3)
+      integer :: i
+      call fill(lists(1), [1])
+      call fill(lists(2), [2,3])
+      lists = lists(2)
+      do i=1,3
+        call check(lists(i), [2,3], "assignment: an element to the whole array")
+        call lists(i)%clear()
+      end do
+    end subroutine
+
+    subroutine change_node_by_assignment()
+      !! this is what the comment of `node_t` recommends instead of an `intent(out)` argument
+      type(list_t) :: list
+      class(node_t), pointer :: node_ptr
+      type(i32node_t) :: new_value
+      call fill(list, [1,2,3,4])
+      call list%get_nodeclass(2, node_ptr)
+      select type(node_ptr)
+      type is(i32node_t)
+        call make_node(new_value, 20)
+        node_ptr = new_value
+      end select
+      call check(list, [1,20,3,4], "assignment: value of a node in the list")
+      call list%clear()
+    end subroutine
+
+    subroutine make_node(node, idx)
+      type(i32node_t), intent(out) :: node
+      integer, intent(in) :: idx
+      node%idx = idx
+    end subroutine
+
+    subroutine use_list_in_finalizer()
+      !! the list must be empty when the finalizers of its nodes are called by `clear`
+      type(list_t), target :: list
+      type(watcher_t) :: node
+      class(node_t), pointer :: node_ptr
+      integer :: i
+      do i=1,3
+        call list%append(node)
+      end do
+      call list%get_nodeclass(2, node_ptr)
+      select type(node_ptr)
+      type is(watcher_t)
+        node_ptr%list => list
+      end select
+      n_entries = -1
+      call list%clear()
+      if(n_entries /= 0) call fail("clear: list in a finalizer")
+    end subroutine
+
+    subroutine get_copy_in_finalizer()
+      !! the finalizer of the old value gets a copy, too. This needs `-fcheck=all` to be detected
+      type(list_t) :: list
+      class(node_t), allocatable :: node
+      call fill(list, [1])
+      call list%set_current_node_to_head()
+      allocate(getter_t::node)
+      call activate(node)
+      call list%get_nodeclass(1, node)
+      deallocate(node)
+      allocate(getter_t::node)
+      call activate(node)
+      call list%get_current_nodeclass(node)
+      call check(list, [1], "get: copy in a finalizer")
+      call list%clear()
+    end subroutine
+
+    subroutine activate(node)
+      class(node_t), intent(inout) :: node
+      select type(node)
+      type is(getter_t)
+        node%is_active = .true.
+      end select
     end subroutine
 
     subroutine pop_nodes()

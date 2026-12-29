@@ -120,28 +120,25 @@ module mynode
       end subroutine
 
       ! factories
+      ! the results are not `class(...), allocatable`, since gfortran 15.2 does not deallocate them
       function r64node_factory(x) result(node)
         real(real64),intent(in) :: x
-        class(r64node_t), allocatable :: node 
-        allocate(r64node_t::node)
+        type(r64node_t) :: node
         node%x = x
       end function
       function i32node_factory(idx) result(node)
         integer(int32),intent(in) :: idx
-        class(i32node_t), allocatable :: node 
-        allocate(i32node_t::node)
+        type(i32node_t) :: node
         node%idx = idx
       end function
       function circle_node_factory(r) result(node)
         real(real64),intent(in) :: r
-        class(circle_node_t), allocatable :: node 
-        allocate(circle_node_t::node)
+        type(circle_node_t) :: node
         node%r = r
       end function
       function rectangle_node_factory(w, h) result(node)
         real(real64),intent(in) :: w, h
-        class(rectangle_node_t), allocatable :: node 
-        allocate(rectangle_node_t::node)
+        type(rectangle_node_t) :: node
         node%width = w
         node%height = h
       end function

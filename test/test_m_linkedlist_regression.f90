@@ -1,7 +1,41 @@
+module linkedlist_regression_types
+    !! types for the regression tests of `m_linkedlist`
+    use m_linkedlist
+    implicit none
+    public
+
+    type,extends(node_t) :: page_t
+        character(len=:),allocatable :: link
+        integer :: unlink = 0
+    end type
+
+    type,extends(list_t) :: named_list_t
+        !! this only needs to be compiled
+        integer :: copy = 0
+        integer :: unlink = 0
+    end type
+
+    type,extends(node_t) :: tree_t
+        type(list_t) :: children
+    contains
+        final :: tree_final
+    end type
+
+    integer :: n_finalized = 0
+
+  contains
+    recursive subroutine tree_final(self)
+        type(tree_t),intent(inout) :: self
+        call self%children%clear()
+        n_finalized = n_finalized + 1
+    end subroutine
+end module
+
 program test_m_linkedlist_regression
     !! Regression tests for `m_linkedlist`. Stops with a non-zero status on failure.
     use m_linkedlist
     use mynode
+    use linkedlist_regression_types
     use iso_fortran_env
     implicit none
 
@@ -15,6 +49,9 @@ program test_m_linkedlist_regression
     call assign_node_array()
     call extend_by_itself()
     call assign_list()
+    call assign_list_array()
+    call use_component_named_link()
+    call clear_tree()
     call pop_nodes()
     call remove_current_node()
     call get_out_of_range()
@@ -188,6 +225,65 @@ program test_m_linkedlist_regression
       call check(other, [1,2,3,4], "assignment: copied list is kept after clear")
       other = list
       call check(other, [integer ::], "assignment: empty list")
+    end subroutine
+
+    subroutine assign_list_array()
+      type(list_t) :: lists(2), others(2)
+      integer :: i
+      call fill(lists(1), [1,2,3])
+      call fill(others(2), [9])
+      others = lists
+      call others(1)%append(i32node_factory(4))
+      call check(lists(1), [1,2,3], "assignment: original array is independent")
+      call check(others(1), [1,2,3,4], "assignment: copied array")
+      call check(others(2), [integer ::], "assignment: empty list in an array")
+      do i=1,2
+        call lists(i)%clear()
+      end do
+      call check(others(1), [1,2,3,4], "assignment: copied array is kept after clear")
+      call others(1)%clear()
+    end subroutine
+
+    subroutine use_component_named_link()
+      !! private names in the library must not collide with the names in extended types
+      type(list_t) :: list
+      type(page_t) :: page
+      class(node_t), pointer :: node_ptr
+      page%link = "page1"
+      page%unlink = 1
+      call list%append(page)
+      call list%append(page)
+      call list%get_nodeclass(2, node_ptr)
+      select type(node_ptr)
+      type is(page_t)
+        if(node_ptr%link /= "page1") call fail("names: component named link")
+      class default
+        call fail("names: type")
+      end select
+      call list%clear()
+    end subroutine
+
+    subroutine clear_tree()
+      !! the finalizer of a node clears another list. This needs `-fcheck=all` to be detected
+      type(list_t) :: list
+      class(node_t), pointer :: node_ptr
+      type(tree_t) :: tree
+      integer :: i
+      n_finalized = 0
+      do i=1,2
+        ! append a node with an empty list first, since `append` does not copy the inner list
+        call list%append(tree)
+        call list%get_nodeclass(i, node_ptr)
+        select type(node_ptr)
+        type is(tree_t)
+          call node_ptr%children%append(tree)
+          call node_ptr%children%append(tree)
+        end select
+      end do
+      call list%remove(1)
+      if(n_finalized /= 3) call fail("tree: remove")
+      call list%clear()
+      if(n_finalized /= 6) call fail("tree: clear")
     end subroutine
 
     subroutine pop_nodes()

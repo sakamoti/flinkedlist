@@ -19,9 +19,16 @@ module m_linkedlist
         !! base type of nodes
         !!
         !! @note
-        !! In a pure procedure, gfortran 15.2 can not compile `r = your_node_t(x=x)`, where `r` is
-        !! `type(your_node_t)`. Assign each component (`r%x = x`) instead.
-        type(link_t),private :: link = link_t()
+        !! gfortran 15.2 can not compile some assignments to nodes, since the links have their own
+        !! assignment.
+        !!
+        !! - `r = your_node_t(x=x)` in a pure procedure, where `r` is `type(your_node_t)`.
+        !!   Assign each component (`r%x = x`) instead.
+        !! - `where(mask) b = a`. Use `b = merge(a, b, mask)` instead.
+        !! - `forall(i=1:n) b(i) = a(i)`. Use `do` or `do concurrent` instead.
+        ! The names of private components also collide with the names in extended types, so that
+        ! an unusual name is used.
+        type(link_t),private :: node_link_ = link_t()
     end type
 
     type :: list_t
@@ -29,6 +36,9 @@ module m_linkedlist
         !!
         !! @note
         !! Nodes are not deallocated automatically. Call `clear` before a list goes out of scope.
+        !!
+        !! @note
+        !! `b = a` copies all nodes. If `b` is allocatable, allocate it before the assignment.
         integer(int64),private :: n_elements = 0
         class(node_t),pointer,private :: head => null()
         class(node_t),pointer,private :: tail => null()
@@ -41,8 +51,7 @@ module m_linkedlist
         procedure,private :: get_node_ptr => list_t_get_node_ptr
         procedure,private :: get_node_allocatable => list_t_get_node_allocatable
         procedure,non_overridable,private :: nullify => list_t_nullify
-        procedure,non_overridable,private :: unlink => list_t_unlink
-        procedure,non_overridable,private :: copy => list_t_copy
+        procedure,non_overridable,private :: list_t_copy
         ! public procedures
         procedure,non_overridable,public :: entries => get_the_numver_of_entries
         procedure,non_overridable,public :: pop_tail => list_t_pop_tail
@@ -57,7 +66,7 @@ module m_linkedlist
         procedure,non_overridable,public :: next => list_t_next_node
         procedure,non_overridable,public :: before => list_t_before_node
         procedure,non_overridable,public :: is_current_node_null => list_t_is_current_node_null
-        generic,public :: assignment(=) => copy ! deep copy
+        generic,public :: assignment(=) => list_t_copy ! deep copy
         generic,public :: get_nodeclass => get_node_ptr, get_node_allocatable
         generic,public :: get_current_nodeclass => get_current_node_ptr, get_current_node_allocatable 
     end type
@@ -82,7 +91,7 @@ module m_linkedlist
         class(list_t), intent(inout) :: self
         class(node_t), pointer :: node_ptr
         node_ptr => self%tail
-        if(associated(node_ptr)) call self%unlink(node_ptr)
+        if(associated(node_ptr)) call list_t_unlink(self, node_ptr)
     end subroutine
 
     subroutine list_t_pop_head(self, node_ptr)
@@ -91,7 +100,7 @@ module m_linkedlist
         class(list_t), intent(inout) :: self
         class(node_t), pointer :: node_ptr
         node_ptr => self%head
-        if(associated(node_ptr)) call self%unlink(node_ptr)
+        if(associated(node_ptr)) call list_t_unlink(self, node_ptr)
     end subroutine
 
     subroutine list_t_unlink(self, node_ptr)
@@ -99,23 +108,23 @@ module m_linkedlist
         !! The current node moves to the next one if it is detached.
         class(list_t), intent(inout) :: self
         class(node_t), pointer, intent(in) :: node_ptr
-        if(associated(self%current_node, node_ptr)) self%current_node => node_ptr%link%nxt
-        if(associated(node_ptr%link%bef))then
-            node_ptr%link%bef%link%nxt => node_ptr%link%nxt
+        if(associated(self%current_node, node_ptr)) self%current_node => node_ptr%node_link_%nxt
+        if(associated(node_ptr%node_link_%bef))then
+            node_ptr%node_link_%bef%node_link_%nxt => node_ptr%node_link_%nxt
         else
-            self%head => node_ptr%link%nxt
+            self%head => node_ptr%node_link_%nxt
         end if
-        if(associated(node_ptr%link%nxt))then
-            node_ptr%link%nxt%link%bef => node_ptr%link%bef
+        if(associated(node_ptr%node_link_%nxt))then
+            node_ptr%node_link_%nxt%node_link_%bef => node_ptr%node_link_%bef
         else
-            self%tail => node_ptr%link%bef
+            self%tail => node_ptr%node_link_%bef
         end if
-        node_ptr%link%nxt => null()
-        node_ptr%link%bef => null()
+        node_ptr%node_link_%nxt => null()
+        node_ptr%node_link_%bef => null()
         self%n_elements = self%n_elements - 1
     end subroutine
 
-    subroutine list_t_copy(left, right)
+    impure elemental subroutine list_t_copy(left, right)
         !! copy all nodes. The nodes which `left` has are deallocated.
         class(list_t), intent(inout) :: left
         type(list_t), intent(in) :: right
@@ -125,7 +134,7 @@ module m_linkedlist
         node_ptr => right%head
         do while(associated(node_ptr))
             call copied%append(node_ptr)
-            node_ptr => node_ptr%link%nxt
+            node_ptr => node_ptr%node_link_%nxt
         end do
         call left%clear()
         left%head => copied%head
@@ -139,15 +148,15 @@ module m_linkedlist
         class(node_t),pointer :: node_copy
         allocate(node_copy,source=node)
         ! `node` may be a copy of a node in a list, so that its links must be reset
-        node_copy%link%nxt => null()
-        node_copy%link%bef => null()
+        node_copy%node_link_%nxt => null()
+        node_copy%node_link_%bef => null()
         ! add data to the tail position
         if(.not.associated(self%tail))then
             self%head => node_copy
             self%tail => node_copy
         else
-            node_copy%link%bef => self%tail
-            self%tail%link%nxt => node_copy
+            node_copy%node_link_%bef => self%tail
+            self%tail%node_link_%nxt => node_copy
             self%tail => node_copy
         endif
         self%n_elements = self%n_elements + 1
@@ -167,8 +176,8 @@ module m_linkedlist
             self%head => extend_list%head
             self%tail => extend_list%tail
         else
-            self%tail%link%nxt => extend_list%head
-            extend_list%head%link%bef => self%tail
+            self%tail%node_link_%nxt => extend_list%head
+            extend_list%head%node_link_%bef => self%tail
             self%tail => extend_list%tail
         end if
         self%n_elements = self%n_elements + extend_list%n_elements
@@ -198,30 +207,31 @@ module m_linkedlist
             return
         end if
         if(loc==1)then
-            node_copy%link%bef => null()
-            node_copy%link%nxt => self%head
+            node_copy%node_link_%bef => null()
+            node_copy%node_link_%nxt => self%head
             self%head => node_copy
-            node_copy%link%nxt%link%bef => node_copy
+            node_copy%node_link_%nxt%node_link_%bef => node_copy
             self%n_elements = self%n_elements + 1
             return
         end if
         node_ptr => self%head
         do i=2,loc-1
-            node_ptr => node_ptr%link%nxt
+            node_ptr => node_ptr%node_link_%nxt
         end do
-        node_copy%link%bef => node_ptr
-        node_copy%link%nxt => node_ptr%link%nxt
-        node_ptr%link%nxt%link%bef => node_copy
-        node_ptr%link%nxt => node_copy
+        node_copy%node_link_%bef => node_ptr
+        node_copy%node_link_%nxt => node_ptr%node_link_%nxt
+        node_ptr%node_link_%nxt%node_link_%bef => node_copy
+        node_ptr%node_link_%nxt => node_copy
         self%n_elements = self%n_elements + 1
     end subroutine
 
-    subroutine list_t_clear(self)
+    recursive subroutine list_t_clear(self)
+        !! deallocate all nodes. The finalizer of a node may call `clear` of another list.
         class(list_t),intent(inout) :: self
         class(node_t),pointer :: node_ptr, node_ptr_nxt
         node_ptr => self%head
         do while(associated(node_ptr)) 
-            node_ptr_nxt => node_ptr%link%nxt
+            node_ptr_nxt => node_ptr%node_link_%nxt
             deallocate(node_ptr)
             self%n_elements = self%n_elements - 1
             node_ptr => node_ptr_nxt
@@ -231,7 +241,8 @@ module m_linkedlist
         self%current_node => null()
     end subroutine
 
-    subroutine list_t_remove_idx(self, loc)
+    recursive subroutine list_t_remove_idx(self, loc)
+        !! deallocate the node at `loc`. The finalizer of a node may call `remove` of another list.
         class(list_t),intent(inout) :: self
         integer,intent(in) :: loc
         class(node_t),pointer :: node_ptr
@@ -245,10 +256,10 @@ module m_linkedlist
         else
             node_ptr => self%head
             do i=2,loc
-                node_ptr => node_ptr%link%nxt
+                node_ptr => node_ptr%node_link_%nxt
             end do
         end if
-        call self%unlink(node_ptr)
+        call list_t_unlink(self, node_ptr)
         deallocate(node_ptr)
     end subroutine
 
@@ -265,7 +276,7 @@ module m_linkedlist
         end if
         node_ptr => self%head
         do i=2,loc
-            node_ptr => node_ptr%link%nxt
+            node_ptr => node_ptr%node_link_%nxt
         end do
     end subroutine
 
@@ -298,8 +309,8 @@ module m_linkedlist
           if(present(status)) status = 1
           return
         end if
-        if(associated(self%current_node%link%nxt))then
-          self%current_node => self%current_node%link%nxt
+        if(associated(self%current_node%node_link_%nxt))then
+          self%current_node => self%current_node%node_link_%nxt
           i_status = 0
         else
           self%current_node => null()
@@ -318,8 +329,8 @@ module m_linkedlist
           if(present(status)) status = 1
           return
         end if
-        if(associated(self%current_node%link%bef))then
-          self%current_node => self%current_node%link%bef
+        if(associated(self%current_node%node_link_%bef))then
+          self%current_node => self%current_node%node_link_%bef
           i_status = 0
         else
           self%current_node => null()

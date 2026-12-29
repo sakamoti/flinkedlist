@@ -1,7 +1,69 @@
+module polymorphic_regression_types
+  !! types and procedures for the regression tests of `m_unlimited_polymorphic_linkedlist`
+  !!
+  !! gfortran 15.2 can not pass internal procedures if AddressSanitizer is enabled, so that
+  !! the procedures passed to the library are here.
+  use m_unlimited_polymorphic_linkedlist
+  implicit none
+  public
+
+  type,extends(list_type) :: named_list_type
+    !! private names in the library must not collide with these names
+    integer :: last_id=0
+    integer :: n_removal=0
+  end type
+
+  type,extends(node_operator_type) :: named_operator_type
+    !! this only needs to be compiled
+    integer :: copied=0
+    integer :: pos_id=0
+    integer :: n_removal=0
+    integer :: null_reason=0
+  end type
+
+  contains
+    recursive subroutine show_inner_list(obj,passdata,fid)
+      class(*),intent(in) :: obj
+      class(*),intent(in),optional :: passdata
+      integer,intent(in),optional :: fid
+      select type(obj)
+      class is(list_type)
+        write(fid,*)"list"
+        call obj%showall(showproc=show_inner_list,fid=fid)
+      class default
+        write(fid,*)"unrecognised"
+      end select
+    end subroutine
+
+    logical function is_larger(one,two,passdata)
+      class(*),intent(in) :: one,two
+      class(*),intent(in),optional :: passdata
+      is_larger=.false.
+      select type(one)
+      type is(integer)
+        select type(two)
+        type is(integer)
+          is_larger=one>two
+        end select
+      end select
+    end function
+
+    logical function is_larger_with_inner_sort(one,two,passdata)
+      class(*),intent(in) :: one,two
+      class(*),intent(in),optional :: passdata
+      type(list_type) :: inner
+      call inner%append(1)
+      call inner%append(2)
+      call inner%sort(is_larger)
+      is_larger_with_inner_sort=is_larger(one,two)
+    end function
+end module
+
 program test_m_unlimited_polymorphic_linkedlist_regression
   !! Regression tests for `m_unlimited_polymorphic_linkedlist`.
   !! Stops with a non-zero status on failure.
   use m_unlimited_polymorphic_linkedlist
+  use polymorphic_regression_types
   use iso_fortran_env
   implicit none
 
@@ -18,6 +80,15 @@ program test_m_unlimited_polymorphic_linkedlist_regression
   call move_after_deleting_tail()
   call use_two_operators()
   call get_alloc_repeatedly()
+  call append_empty_string()
+  call append_to_empty_list_by_addloc()
+  call assign_extended_list()
+  call use_operator_after_reinitialization()
+  call move_copied_element_without_list()
+  call show_nested_list()
+  call sort_nested_list()
+  call finalize_arrays()
+  call show_floating_points()
   write(output_unit,*) "test_m_unlimited_polymorphic_linkedlist_regression: all tests passed"
 
   contains
@@ -279,6 +350,165 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       call node%get_alloc(var)
       if(allocated(var))call fail("get_alloc: must not be allocated if there is no element")
     end subroutine
+
+    subroutine append_empty_string()
+      !! gfortran 15.2 can not copy an empty string by `allocate(..., source=)`
+      type(list_type),target :: list,copied
+      type(node_operator_type) :: node
+      type(node_operator_type),allocatable :: array(:)
+      class(*),allocatable :: var
+      character(len=5) :: line
+      line=" "
+      call list%append("abc")
+      call list%append(trim(line))
+      copied=list
+      if(copied%count()/=2)call fail("empty string: count")
+      call node%init(copied)
+      call node%get_alloc(var)
+      if(length_of(var)/=0)call fail("empty string: get_alloc")
+      call node%next()
+      call node%get_alloc(var)
+      if(length_of(var)/=3)call fail("empty string: next element")
+      array=copied%listarray()
+      call array(1)%get_alloc(var)
+      if(length_of(var)/=0)call fail("empty string: listarray")
+    end subroutine
+
+    subroutine append_to_empty_list_by_addloc()
+      type(list_type),target :: list,other
+      type(node_operator_type) :: node
+      integer :: i
+      call node%init(list)
+      do i=1,3
+        call node%tail()
+        call list%append(i,addloc=node)
+      end do
+      call check(list,[1,2,3],"append: tail of an empty list")
+      ! the operator points a deleted element
+      call list%delall()
+      call list%append(4,addloc=node)
+      call node%next()
+      if(value_of(node)/=4)call fail("append: next after an empty list")
+      call check(list,[4],"append: emptied list")
+      ! an operator of another list must be refused
+      call other%append(5,addloc=node)
+      call check(other,[integer ::],"append: empty list and addloc of another list")
+    end subroutine
+
+    subroutine assign_extended_list()
+      type(named_list_type) :: list,other
+      call fill(list%list_type,[1,2])
+      list%last_id=7
+      other=list
+      if(other%last_id/=7)call fail("extended list: component")
+      call list%delall()
+      call check(other%list_type,[1,2],"extended list: elements")
+    end subroutine
+
+    subroutine use_operator_after_reinitialization()
+      !! an operator must not point an element which was deallocated by `intent(out)`
+      type(list_type),target :: list
+      type(node_operator_type) :: node
+      call fill(list,[1,2])
+      call node%init(list)
+      call refill(list,[3,4])
+      if(.not.is_null(node))call fail("reinitialized list: element was deleted")
+      call node%next()
+      if(.not.is_null(node))call fail("reinitialized list: must not move")
+      call node%head()
+      if(value_of(node)/=3)call fail("reinitialized list: head")
+    end subroutine
+
+    subroutine refill(list,values)
+      type(list_type),intent(out) :: list
+      integer,intent(in) :: values(:)
+      call fill(list,values)
+    end subroutine
+
+    subroutine move_copied_element_without_list()
+      !! elements of `listarray` are available after the list is deallocated
+      type(list_type),allocatable,target :: list
+      type(node_operator_type),allocatable :: array(:)
+      allocate(list)
+      call fill(list,[1,2])
+      array=list%listarray()
+      deallocate(list)
+      call array(1)%next()
+      call array(1)%prev()
+      call array(2)%tail()
+      if(value_of(array(1))/=1)call fail("copied element: next and prev")
+      if(value_of(array(2))/=2)call fail("copied element: tail")
+    end subroutine
+
+    subroutine show_nested_list()
+      !! `showproc` calls `showall`. This needs `-fcheck=all` to be detected
+      type(list_type),target :: list,inner
+      call fill(inner,[1,2])
+      call fill(list,[3,4])
+      call list%append(inner)
+      if(count_lines(list)/=5)call fail("nested list: showall")
+    end subroutine
+
+    integer function count_lines(list)
+      !! number of lines which `showall` writes
+      type(list_type),intent(in) :: list
+      character(len=80) :: line
+      integer :: unit,istat
+      open(newunit=unit,status="scratch",action="readwrite")
+      call list%showall(showproc=show_inner_list,fid=unit)
+      rewind(unit)
+      count_lines=0
+      do
+        read(unit,"(a)",iostat=istat)line
+        if(istat/=0)exit
+        if(index(line,"unrecognised")>0)call fail("showall: unrecognised item")
+        count_lines=count_lines+1
+      end do
+      close(unit)
+    end function
+
+    subroutine sort_nested_list()
+      !! the comparison function sorts another list. This needs `-fcheck=all` to be detected
+      type(list_type),target :: list
+      call fill(list,[2,3,1])
+      call list%sort(is_larger_with_inner_sort)
+      call check(list,[1,2,3],"sort: another list is sorted in the comparison")
+    end subroutine
+
+    subroutine finalize_arrays()
+      !! elements must be deallocated for each rank. This is detected as a memory leak
+      type(list_type) :: a1(2),a2(2,2),a3(1,2,1),a7(1,1,1,1,1,1,2)
+      type(list_type),allocatable :: b2(:,:)
+      allocate(b2(2,2))
+      call a1(2)%append(1)
+      call a2(1,2)%append(1)
+      call a3(1,2,1)%append(1)
+      call a7(1,1,1,1,1,1,2)%append(1)
+      call b2(2,1)%append(1)
+      call b2(2,2)%append(1)
+      call b2%delall()
+      if(any(b2%count()/=0))call fail("delall: array")
+      call b2(2,2)%append(1)
+    end subroutine
+
+    subroutine show_floating_points()
+      type(list_type) :: list
+      call list%append(1.0_real32)
+      call list%append(1.0_real64)
+      call list%append((1.0_real32,2.0_real32))
+      call list%append((1.0_real64,2.0_real64))
+      if(count_lines(list)/=4)call fail("showall: floating point")
+    end subroutine
+
+    integer function length_of(var)
+      !! length of a string, or -1 if it is not a string
+      class(*),intent(in) :: var
+      length_of=-1
+      select type(var)
+      type is(character(len=*))
+        length_of=len(var)
+      end select
+    end function
 
     logical function is_null(node)
       type(node_operator_type),intent(in) :: node

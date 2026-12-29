@@ -11,9 +11,9 @@ module m_unlimited_polymorphic_linkedlist
   public obj_show_proc   ! function interface for print `class(*)` data object
 
   !-- reasons why `node_operator_type` points no element
-  integer,parameter :: not_positioned = 0  ! 空のリストで初期化された
-  integer,parameter :: past_the_end = 1    ! 末尾の要素を削除した
-  integer,parameter :: element_removed = 2 ! 指示先の要素が別の操作で削除された
+  integer,parameter :: not_positioned = 0  ! initialized with an empty list
+  integer,parameter :: past_the_end = 1    ! the last element was deleted
+  integer,parameter :: element_removed = 2 ! the element was deleted by another operation
   !-- quadruple precision. real64 is used as a dummy if real128 is not supported
   integer,parameter :: quad = merge(real128,real64,real128>0)
   !-- UCS-4 character. the default kind is used as a dummy if it is not supported
@@ -21,8 +21,8 @@ module m_unlimited_polymorphic_linkedlist
   !-- the newest number given by `new_serial`
   integer(int64),save :: last_serial = 0
 
-  ! 注意:非公開の成分や手続きの名前も、継承した型の名前と衝突する。
-  ! 利用者の型に成分や手続きを足すときは、`list_version_`のように、まず使われない名前にする。
+  ! Note: the names of private components and procedures also collide with the names in extended types.
+  ! When you add one to a type which users can extend, choose an unusual name such as `list_version_`.
 
   type,private :: node
     !* Objects of list elements
@@ -40,47 +40,47 @@ module m_unlimited_polymorphic_linkedlist
   end type
 
   type,public :: node_operator_type
-    !* リスト要素オブジェクト(外部からの操作機能付き)
+    !* operator which points to an element of a list
     ! 
-    ! この型を利用する前にリスト要素を示すように初期化されている必要がある。
-    ! initメソッドで初期化可能。
+    ! It must be initialized before use, so that it points to an element of a list.
+    ! Call `init` to initialize it.
     ! 
-    ! 指示先の要素が別の操作で削除された場合は、headかtailかinitを呼ぶまで何も指さない。
-    ! ただし、リスト自体がなくなったことは検知できない。
-    ! リストをdeallocateした後は、割り付け直した場合も、使う前にinitを呼ぶ。
+    ! If the element is deleted by another operation, it points to nothing until `head`, `tail` or `init` is called.
+    ! However, it can not detect that the list itself no longer exists.
+    ! After the list is deallocated, call `init` before use, even if the list is allocated again.
     ! 
-    ! `listarray`で作った、リストを要素に持つ配列は、別の変数に代入しない。
-    ! 要素のリストが複製されずに共有され、二重に解放されるため。もう一度`listarray`を呼ぶ。
-    ! (gfortran 15.2では、代入を定義すると`x=x`が解放済みのメモリを参照するため、対処できない)
-    type(node)  ,pointer,private :: pos => null()  !!リスト要素へのポインタ
-    class(list_type),pointer,private :: parent=>null() !!親オブジェクトへのポインタ
-    class(*),allocatable,private :: op_copied_ !!listarrayで作られた要素の複製(リストには属さない)
-    integer(int64),private :: op_pos_id_=0       !!指示先の要素の番号
-    integer(int64),private :: op_list_version_=0 !!指示先を確認した時点での、親リストの`list_version_`
-    integer,private :: op_null_reason_=not_positioned !!posが何も指さない理由
+    ! If elements are lists, do not assign an array made by `listarray` to another variable.
+    ! The inner lists would be shared and deallocated twice. Call `listarray` again instead.
+    ! (A defined assignment can not solve this, since `x=x` then accesses freed memory with gfortran 15.2)
+    type(node)  ,pointer,private :: pos => null()  !! pointer to the element of the list
+    class(list_type),pointer,private :: parent=>null() !! pointer to the parent list
+    class(*),allocatable,private :: op_copied_ !! copy of an element made by `listarray` (it does not belong to the list)
+    integer(int64),private :: op_pos_id_=0       !! number of the element
+    integer(int64),private :: op_list_version_=0 !! `list_version_` of the parent list when the element was checked last
+    integer,private :: op_null_reason_=not_positioned !! reason why `pos` is null
     contains
       procedure,non_overridable,public :: init    => node_operator_type_init !! initialization
-      procedure,non_overridable,public :: head    => node_operator_type_head !! 指示先をリスト先頭に戻す
-      procedure,non_overridable,public :: tail    => node_operator_type_tail !! 指示先をリスト最後尾に
-      procedure,non_overridable,public :: next    => node_operator_type_next !! 指示先を一つ次に移す
-      procedure,non_overridable,public :: prev    => node_operator_type_previous !!指示先を一つ前に移す
+      procedure,non_overridable,public :: head    => node_operator_type_head !! move to the head of the list
+      procedure,non_overridable,public :: tail    => node_operator_type_tail !! move to the tail of the list
+      procedure,non_overridable,public :: next    => node_operator_type_next !! move to the next element
+      procedure,non_overridable,public :: prev    => node_operator_type_previous !! move to the previous element
       procedure,non_overridable,public :: show => node_show !! show node value
-      procedure,non_overridable,public :: get_ptr  => node_operator_type_getobj_ptr   !!指示先の要素へのポインタを得る
-      procedure,non_overridable,public :: get_alloc  => node_operator_type_getobj_alloc   !!指示先の要素への実体を得る
+      procedure,non_overridable,public :: get_ptr  => node_operator_type_getobj_ptr   !! get a pointer to the element
+      procedure,non_overridable,public :: get_alloc  => node_operator_type_getobj_alloc   !! get a copy of the element
   end type
 
   type,public :: list_type
     !! doubly linked list object
     !!
     !! @note
-    !! `list_type`は要素にできる(複製される)が、`list_type`を成分に持つ型は要素にできない。
-    !! 成分のリストは複製されずに共有され、二重に解放されるため。
+    !! `list_type` can be an element (it is copied), but a type which has `list_type` as its component can not.
+    !! The list in the component would be shared without being copied, and deallocated twice.
     type(node),pointer,private :: head=>null() !! list head
     integer,private :: num=0         !! number of elements in the list
     integer(int64),private :: list_version_=0 !! changed when elements are removed. 0 if no element was ever added
     contains
       final :: list_final !! destructor of list_type
-      ! `recursive`と`elemental`の併用はFortran 2018からの機能なので、次元ごとに用意する
+      ! `recursive` with `elemental` is a feature of Fortran 2018, so that there is a procedure for each rank
       final :: list_final1,list_final2,list_final3,list_final4,list_final5,list_final6,list_final7
       procedure,non_overridable,public :: append    => list_append
         !!append a element (subroutine,impure elemental)
@@ -97,45 +97,45 @@ module m_unlimited_polymorphic_linkedlist
       procedure,non_overridable,public :: sort      => list_sort
         !!sort elements by using user defined routine (subroutine)
       procedure,non_overridable,public :: listarray => list_elem_pointer_array
-        !!リスト要素の複製の配列を作る(function)
+        !! make an array of copies of the elements (function)
       procedure,non_overridable,public :: listarray_ptr => list_elem_pointer_array_ptr
-        !!リスト要素を指す配列を作る(function)
+        !! make an array of pointers to the elements (function)
       procedure,non_overridable,nopass,public :: show => node_show
-        !!指定された要素1つを表示(subroutine)
+        !! show one specified element (subroutine)
       procedure,non_overridable,private :: copy      => list_copy
-        !!ユーザー定義代入操作の実体
+        !! procedure for the user defined assignment
       generic :: assignment(=) => copy
-        !!ユーザー定義代入操作(リストのコピー)
+        !! user defined assignment (copy of a list)
   end type
 
   interface
     function list_sort_func(one,two,passdata)result(is_swap)
-      !! リストをソートするための関数インターフェイス
-      class(*),intent(in) :: one !!ソートで比較する要素1
-      class(*),intent(in) :: two !!ソートで比較する要素2
-      class(*),intent(in),optional :: passdata !!比較の為に使う追加データ
-      logical :: is_swap !!oneとtwoを入れ替えるときTRUE
+      !! function interface to sort a list
+      class(*),intent(in) :: one !! element 1 to compare
+      class(*),intent(in) :: two !! element 2 to compare
+      class(*),intent(in),optional :: passdata !! additional data for the comparison
+      logical :: is_swap !! TRUE if `one` and `two` should be swapped
     end function
    !subroutine list_apply_proc(obj,passdata)
-   !  !! apply関数で与える関数の型
-   !  class(*),intent(inout),pointer :: obj !! 操作対象のオブジェクト(リスト要素)
-   !  class(*),intent(in),optional :: passdata !!追加データが必要な時に使う
+   !  !! type of the function passed to `apply`
+   !  class(*),intent(inout),pointer :: obj !! object to operate on (element of a list)
+   !  class(*),intent(in),optional :: passdata !! used if additional data is needed
    !end subroutine
     subroutine obj_show_proc(obj,passdata,fid)
-      !! obj_showルーチンでユーザー定義型を表示する関数
-      class(*),intent(in) :: obj !! 操作対象のオブジェクト(リスト要素)
-      class(*),intent(in),optional :: passdata !!追加データが必要な時に使う
-      integer ,intent(in),optional :: fid !! ファイルid
+      !! procedure to show a user defined type in `obj_show`
+      class(*),intent(in) :: obj !! object to show (element of a list)
+      class(*),intent(in),optional :: passdata !! used if additional data is needed
+      integer ,intent(in),optional :: fid !! file id
     end subroutine
   end interface
 
   !------------------------------------------------------------
   contains
     function new_serial()result(n)
-      !* プログラム全体で重複しない番号を返す
+      !* return a number which is unique in the program
       !
-      !  リストごとに0から数えると、intent(out)などで初期状態に戻ったリストで同じ番号が
-      !  再び使われ、node_operator_typeが解放済みの要素を指していることを検知できない。
+      !  If each list counted from 0, a list reset by `intent(out)` etc. would use the same numbers again,
+      !  and `node_operator_type` could not detect that it points to a deallocated element.
       integer(int64) :: n
       !$omp atomic capture
       last_serial=last_serial+1
@@ -151,7 +151,7 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     impure elemental subroutine node_operator_type_head(self)
-      !! node_operator_typeが指し示すリスト要素を初期化する
+      !! move to the head of the list
       class(node_operator_type),intent(inout) :: self !! node_operator_type
       call node_operator_type_check_parent(self)
       if(allocated(self%op_copied_))deallocate(self%op_copied_)
@@ -162,10 +162,10 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     impure elemental subroutine node_operator_type_tail(self)
-      !! node_operator_typeが指し示すリスト要素を最後尾にする
+      !! move to the tail of the list
       class(node_operator_type),intent(inout) :: self
       type(node),pointer :: inode
-      if(allocated(self%op_copied_))return ! 親リストは既にないかもしれない
+      if(allocated(self%op_copied_))return ! the parent list may no longer exist
       call node_operator_type_update(self)
       if(.not.associated(self%pos))call self%head()
       if(.not.associated(self%pos))return
@@ -177,9 +177,9 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     impure elemental subroutine node_operator_type_next(self)
-      !! node_operator_typeが指し示す要素を一つ次に進める
+      !! move to the next element
       class(node_operator_type),intent(inout),target :: self
-      if(allocated(self%op_copied_))return ! 親リストは既にないかもしれない
+      if(allocated(self%op_copied_))return ! the parent list may no longer exist
       call node_operator_type_update(self)
       if(.not.associated(self%pos))then
         call node_operator_type_restart(self)
@@ -189,9 +189,9 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     impure elemental subroutine node_operator_type_previous(self)
-      !! node_operator_typeが指し示す要素を一つ前に進める
+      !! move to the previous element
       class(node_operator_type),intent(inout),target :: self
-      if(allocated(self%op_copied_))return ! 親リストは既にないかもしれない
+      if(allocated(self%op_copied_))return ! the parent list may no longer exist
       call node_operator_type_update(self)
       if(.not.associated(self%pos))then
         call node_operator_type_restart(self)
@@ -201,11 +201,11 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     impure elemental subroutine node_operator_type_restart(self)
-      !* 何も指していないnode_operator_typeを、next/prevの呼び出しでリスト要素に戻す
+      !* return an operator which points to nothing to an element, when `next` or `prev` is called
       ! 
-      !  - 空のリストで初期化された後:リスト先頭に移す。
-      !  - 末尾の要素を削除した後:新しい末尾に移す。
-      !  - 指示先が別の操作で削除された後:位置が分からないため、エラーを表示して何もしない。
+      !  - initialized with an empty list: move to the head of the list.
+      !  - the last element was deleted: move to the new tail.
+      !  - the element was deleted by another operation: show an error and do nothing, since the position is unknown.
       !  .
       class(node_operator_type),intent(inout) :: self
       select case(self%op_null_reason_)
@@ -219,7 +219,7 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     subroutine node_operator_type_move(self,to)
-      !! node_operator_typeの指示先を、親リストの要素`to`に移す
+      !! move to the element `to` of the parent list
       class(node_operator_type),intent(inout) :: self
       type(node),pointer,intent(in) :: to
       type(node),pointer :: inode
@@ -229,9 +229,9 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     impure elemental subroutine node_operator_type_update(self)
-      !* 親リストの要素が削除されていれば、指示先がまだ存在するかを確認する
+      !* check whether the element still exists, if elements of the parent list were removed
       ! 
-      !  存在しなければ、指示先をなしにする。
+      !  If it does not exist, the operator points to nothing.
       class(node_operator_type),intent(inout) :: self
       call node_operator_type_check_parent(self)
       if(self%op_list_version_==self%parent%list_version_)return
@@ -243,13 +243,13 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     subroutine node_operator_type_getobj_ptr(self,ptr)
-      !! node_operator_typeが指し示す要素を直に指すポインタを返す
+      !! return a pointer which directly points to the element
       !!@note
-      !! このルーチンは、リスト内部の要素そのものを指し示すポインタを返すため、
-      !! ポインタ指示先を書き換えた場合はがダイレクトにリスト要素へ反映される。
-      !! 指示先がなければ、`ptr`は何も指さない。
-      class(node_operator_type),intent(in),target :: self !! 操作対象のnode_operator_type型
-      class(*),pointer,intent(inout) :: ptr !! 無限多相性のオブジェクトを示すポインタ
+      !! This routine returns a pointer to the element itself in the list,
+      !! so that a change through the pointer is directly reflected in the list.
+      !! `ptr` is null if there is no element.
+      class(node_operator_type),intent(in),target :: self !! operator
+      class(*),pointer,intent(inout) :: ptr !! pointer to the unlimited polymorphic object
       type(node),pointer :: inode
       ptr=>null()
       if(allocated(self%op_copied_))then
@@ -266,13 +266,13 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     subroutine node_operator_type_getobj_alloc(self,res)
-      !!node_operator_typeが指し示す要素のコピーを返す
+      !! return a copy of the element
       !!@note
-      !! このルーチンで返る`res`は、新たにメモリallocateされた結果である。
-      !! したがって、この値を変更してもリスト要素には反映されない。
-      !! 指示先がなければ、`res`は未割り当てになる。
-      class(node_operator_type),intent(in),target :: self !!リスト内部の特定部位を指すオブジェクト
-      class(*),allocatable,intent(inout) :: res !! 無限多相性のオブジェクト(ポインタ指示先のコピー)
+      !! `res` is newly allocated by this routine,
+      !! so that a change of its value is not reflected in the list.
+      !! `res` is not allocated if there is no element.
+      class(node_operator_type),intent(in),target :: self !! operator which points to an element of a list
+      class(*),allocatable,intent(inout) :: res !! unlimited polymorphic object (copy of the element)
       class(*),pointer :: ptr
       if(allocated(res))deallocate(res)
       call self%get_ptr(ptr)
@@ -281,19 +281,19 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     impure elemental subroutine node_operator_type_check_parent(elpt)
-      !! node_operator_typeが親リストを持つかどうかチェックする。なければ異常終了する。
-      class(node_operator_type),intent(in) :: elpt !! 操作対象のnode_operator_type型
+      !! check whether the operator has a parent list. The program stops with an error if it does not.
+      class(node_operator_type),intent(in) :: elpt !! operator
       if(.not.associated(elpt%parent))then
         error stop "ERROR: node_operator_type is not initialized. call `init` first"
       endif
     end subroutine
     !--------------------------------
     impure elemental subroutine node_equal(left,right)
-      !* イコールの演算子でリストの要素をコピーする
+      !* copy an element of a list by the assignment operator
       ! 
-      !  ただし、コピー元リストの前後ポインタは関連付けない
-      class(node),intent(out) :: left  !! イコールの左側
-      class(node),intent(in)  :: right !! イコールの右側
+      !  The links to the neighboring nodes of the original list are not copied
+      class(node),intent(out) :: left  !! left side of the assignment
+      class(node),intent(in)  :: right !! right side of the assignment
       if(associated(right%obj))call copy_to_pointer(left%obj,right%obj)
       left%nxt=> null()
       left%bef=> null()
@@ -308,11 +308,11 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine node_show(mydata,showproc,passdata,fid)
-      !! nodeptr型が示すオブジェクトを表示
-      class(node_operator_type),intent(inout),target :: mydata !! mydata node_operator_type型
-      procedure(obj_show_proc),optional :: showproc !! obj_show_procインターフェースで示される引数を持つ関数
-      class(*),intent(in),optional :: passdata !! 表示で使うオプションデータ
-      integer ,intent(in),optional :: fid !! 装置id
+      !! show the object which the operator points to
+      class(node_operator_type),intent(inout),target :: mydata !! operator
+      procedure(obj_show_proc),optional :: showproc !! procedure which has the `obj_show_proc` interface
+      class(*),intent(in),optional :: passdata !! optional data used to show the object
+      integer ,intent(in),optional :: fid !! file id
       class(*),pointer :: ptr
       call mydata%get_ptr(ptr)
       if(.not.associated(ptr))return
@@ -320,16 +320,16 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     impure elemental subroutine list_delall(self)
-      !* list_type型の全要素を削除する
+      !* delete all elements of the list
       !
-      !  要素の終了処理の中では、別のリストに対しても呼ばない(再帰呼び出しになるため)。
-      !  リストは、解放されるときに自動で空になる。
+      !  Do not call this for another list in the finalizer of an element, since it would be a recursive call.
+      !  A list becomes empty automatically when it is deallocated.
       class(list_type),intent(inout) :: self
       call list_remove_all(self)
     end subroutine
     !--------------------------------
     recursive subroutine list_remove_all(self)
-      !! 全要素を解放する。要素がリストの場合は、要素の終了処理から再び呼ばれる
+      !! deallocate all elements. If an element is a list, this is called again by the finalizer of the element
       class(list_type),intent(inout) :: self
       type(node),pointer :: tmp,inode
       if(.not.associated(self%head))return
@@ -345,13 +345,13 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final(self)
-      !! list_type型のデストラクタ
+      !! destructor of list_type
       type(list_type),intent(inout) :: self
       call list_remove_all(self)
     end subroutine
     !--------------------------------
     recursive subroutine list_final1(self)
-      !! list_type型の1次元配列のデストラクタ
+      !! destructor of a rank 1 array of list_type
       type(list_type),intent(inout) :: self(:)
       integer :: i
       do i=1,size(self)
@@ -360,7 +360,7 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final2(self)
-      !! list_type型の2次元配列のデストラクタ
+      !! destructor of a rank 2 array of list_type
       type(list_type),intent(inout) :: self(:,:)
       integer :: i
       do i=1,size(self,2)
@@ -369,7 +369,7 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final3(self)
-      !! list_type型の3次元配列のデストラクタ
+      !! destructor of a rank 3 array of list_type
       type(list_type),intent(inout) :: self(:,:,:)
       integer :: i
       do i=1,size(self,3)
@@ -378,7 +378,7 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final4(self)
-      !! list_type型の4次元配列のデストラクタ
+      !! destructor of a rank 4 array of list_type
       type(list_type),intent(inout) :: self(:,:,:,:)
       integer :: i
       do i=1,size(self,4)
@@ -387,7 +387,7 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final5(self)
-      !! list_type型の5次元配列のデストラクタ
+      !! destructor of a rank 5 array of list_type
       type(list_type),intent(inout) :: self(:,:,:,:,:)
       integer :: i
       do i=1,size(self,5)
@@ -396,7 +396,7 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final6(self)
-      !! list_type型の6次元配列のデストラクタ
+      !! destructor of a rank 6 array of list_type
       type(list_type),intent(inout) :: self(:,:,:,:,:,:)
       integer :: i
       do i=1,size(self,6)
@@ -405,7 +405,7 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final7(self)
-      !! list_type型の7次元配列のデストラクタ
+      !! destructor of a rank 7 array of list_type
       type(list_type),intent(inout) :: self(:,:,:,:,:,:,:)
       integer :: i
       do i=1,size(self,7)
@@ -480,7 +480,7 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine copy_to_pointer(copied,original)
-      !! `original`の複製を作る。リストの場合は中身も複製する
+      !! make a copy of `original`. If it is a list, its elements are also copied
       class(*),pointer,intent(out) :: copied
       class(*),intent(in) :: original
       integer :: empty_kind
@@ -496,7 +496,7 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine copy_to_allocatable(copied,original)
-      !! `original`の複製を作る。リストの場合は中身も複製する
+      !! make a copy of `original`. If it is a list, its elements are also copied
       class(*),allocatable,intent(out) :: copied
       class(*),intent(in) :: original
       integer :: empty_kind
@@ -512,10 +512,10 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     pure integer function empty_string_kind(obj)
-      !* 長さ0の文字列であれば、その文字の種別を返す。それ以外は-1を返す
+      !* return the kind of the character if `obj` is an empty string, otherwise return -1
       !
-      !  gfortran 15.2では、`class(*)`に入った長さ0の文字列を`allocate`の`source`や`mold`に
-      !  指定すると異常終了するため、種別と長さを書いて割り付ける必要がある。
+      !  With gfortran 15.2, a program crashes if an empty string in `class(*)` is given to `source` or `mold` of
+      !  `allocate`, so that it must be allocated with an explicit kind and length.
       class(*),intent(in) :: obj
       empty_string_kind=-1
       select type(obj)
@@ -529,9 +529,9 @@ module m_unlimited_polymorphic_linkedlist
     end function
     !--------------------------------
     recursive subroutine separate_list(copied,original)
-      !* `allocate(copied,source=original)`で複製した要素がリストなら、中身も複製する
+      !* if an element copied by `allocate(copied,source=original)` is a list, copy its elements too
       !
-      !  sourceによる複製はポインタを写すだけなので、そのままでは2つのリストが同じ要素を共有する。
+      !  `source` copies only the pointers, so that the two lists would share the same elements.
       class(*),intent(inout) :: copied
       class(*),intent(in) :: original
       select type(copied)
@@ -547,7 +547,7 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_copy_elements(left,right)
-      !! 空のリスト`left`に、`right`の全要素の複製を同じ順番で入れる
+      !! add copies of all elements of `right` to the empty list `left` in the same order
       class(list_type),intent(inout) :: left
       class(list_type),intent(in) :: right
       type(node),pointer :: inode,add,last
@@ -568,7 +568,7 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     function list_find_node(self,id)result(inode)
-      !! 番号が`id`の要素を探す。なければ何も指さないポインタを返す
+      !! find the element whose number is `id`. The result is null if it does not exist
       class(list_type),intent(in) :: self
       integer(int64),intent(in) :: id
       type(node),pointer :: inode
@@ -580,13 +580,13 @@ module m_unlimited_polymorphic_linkedlist
     end function
     !--------------------------------
    !subroutine list_apply(self,applyproc,passdata,parallel)
-   !  !! リストの全要素に関数`applyproc`を適用する
+   !  !! apply the procedure `applyproc` to all elements of the list
    !  !! @note 
-   !  !! Rのapply関数と同様の動作を意図して作成した。
-   !  class(list_type),intent(inout) :: self !! list_type型
-   !  procedure(list_apply_proc) :: applyproc !!`list_apply_proc`インターフェースを持つユーザー定義ルーチン
-   !  class(*),intent(in),optional :: passdata !! applyprocルーチンで追加データを利用する場合に使用
-   !  logical,intent(in),optional :: parallel !! OpenMPで並列実行したいときに.TRUE.を指定
+   !  !! This is intended to work like the apply function of R.
+   !  class(list_type),intent(inout) :: self !! list
+   !  procedure(list_apply_proc) :: applyproc !! user defined routine which has the `list_apply_proc` interface
+   !  class(*),intent(in),optional :: passdata !! used if `applyproc` needs additional data
+   !  logical,intent(in),optional :: parallel !! specify .TRUE. to run in parallel with OpenMP
    !  type(node_operator_type) :: ipt
    !  integer :: i
    !  logical :: do_para
@@ -620,11 +620,11 @@ module m_unlimited_polymorphic_linkedlist
    !end subroutine
     !--------------------------------
     recursive subroutine list_showall(self,showproc,passdata,fid)
-      !! リスト要素を全て表示する
-      class(list_type),intent(in),target :: self !! list_type型
-      procedure(obj_show_proc),optional :: showproc !! ユーザー定義型を表示するルーチン
-      class(*),intent(in),optional :: passdata !! 表示に使う追加データ
-      integer,intent(in),optional :: fid !! 装置id
+      !! show all elements of the list
+      class(list_type),intent(in),target :: self !! list
+      procedure(obj_show_proc),optional :: showproc !! routine to show user defined types
+      class(*),intent(in),optional :: passdata !! additional data used to show elements
+      integer,intent(in),optional :: fid !! file id
       type(node_operator_type) :: ipt
       integer :: i,fileid
       if(present(fid))then
@@ -642,14 +642,14 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine node_delete(self,delnode)
-      !* リストから要素を削除する
+      !* delete an element from the list
       !
-      ! 引数に与えたポインタが示す先の要素をリストから削除する。
-      ! 削除後は次の要素を指す。末尾を削除した場合は何も指さず、next/prevで新しい末尾に移る。
-      class(list_type),intent(inout),target :: self !! list_type型
-      class(node_operator_type),intent(inout) :: delnode !! リスト要素のポインタ
+      ! The element which `delnode` points to is deleted from the list.
+      ! Then `delnode` moves to the next element. If the tail was deleted, it is null, and next/prev move it to the new tail.
+      class(list_type),intent(inout),target :: self !! list
+      class(node_operator_type),intent(inout) :: delnode !! operator which points to the element to delete
       type(node),pointer :: bef,nxt
-      !ポインタ指示先の確認
+      ! check the element
       if(allocated(delnode%op_copied_))then
         write(error_unit,'("ERROR: delnode is a copy made by `listarray`. use `listarray_ptr`")')
         write(error_unit,'("ERROR: fail to delete@node_delete")')
@@ -692,25 +692,25 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     pure elemental function list_count_node(self)result(n)
-      !! リスト要素数を返す関数
-      class(list_type),intent(in) :: self !! list_type型
+      !! return the number of elements in the list
+      class(list_type),intent(in) :: self !! list
       integer :: n
       n=self%num
     end function
     !--------------------------------
     impure elemental subroutine list_copy(left,right)
-      !! リストのコピー(メモリを新しくアロケート)
-      class(list_type),intent(inout) :: left !! イコールの左
-      type(list_type),intent(in) :: right !! イコールの右
-        !! `class`にすると、list_typeを継承した型どうしの代入で、足した成分が写らない
+      !! copy a list (memory is newly allocated)
+      class(list_type),intent(inout) :: left !! left side of the assignment
+      type(list_type),intent(in) :: right !! right side of the assignment
+        !! If this is `class`, components added in an extended type are not copied by an assignment of the type
       type(list_type) :: copied
-      !leftとrightが同じリストの場合があるため、leftの要素を消す前にコピーする
+      ! copy before deleting the elements of `left`, since `left` and `right` may be the same list
       call list_copy_elements(copied,right)
       call list_remove_all(left)
       left%head=>copied%head
       left%num=copied%num
       left%list_version_=copied%list_version_
-      copied%head=>null() !要素はleftに移ったので、copiedの終了処理で解放させない
+      copied%head=>null() ! the elements now belong to `left`, so that the finalizer of `copied` must not deallocate them
     end subroutine
     !--------------------------------
     recursive subroutine list_sort(self,func,passdata)
@@ -726,7 +726,7 @@ module m_unlimited_polymorphic_linkedlist
       ipt=>null()
       jpt=>null()
       !func(one,two)result(is_swap)
-      !one,twoの２つの順番を入れ替えるときにis_swapがTRUEとなる
+      ! is_swap is TRUE if `one` and `two` should be swapped
       ipt=>self%head
       do
         if(.not.associated(ipt))exit
@@ -747,9 +747,9 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     function list_elem_pointer_array_ptr(self)result(res)
-      !! リスト要素を配列として扱うためのnode_operator_type型配列の生成ルーチン
+      !! make an array of node_operator_type to use the elements of a list as an array
       class(list_type),intent(in),target :: self
-      type(node_operator_type),dimension(:),allocatable :: res !! node_operator_type配列(オリジナルのリスト要素のポインタ)
+      type(node_operator_type),dimension(:),allocatable :: res !! array of node_operator_type (pointers to the original elements)
       type(node),pointer :: i_ptr
       integer :: i
       allocate(res(self%num))
@@ -762,32 +762,32 @@ module m_unlimited_polymorphic_linkedlist
     end function
     !--------------------------------
     function list_elem_pointer_array(self)result(res)
-      !! リスト要素を配列として扱うためのnode_operator_type型配列の生成ルーチン
+      !! make an array of node_operator_type to use the elements of a list as an array
       class(list_type),intent(in),target :: self
       type(node_operator_type),dimension(:),allocatable :: res 
-        !! node_operator_type配列(オリジナルのリスト要素のコピー)
+        !! array of node_operator_type (copies of the original elements)
       type(node),pointer :: i_ptr
       integer :: i
       allocate(res(self%num))
       i_ptr => self%head
       do i=1,self%num
         call res(i)%init(self)
-        res(i)%pos => null() ! 複製はリストに属さない
+        res(i)%pos => null() ! the copy does not belong to the list
         call copy_to_allocatable(res(i)%op_copied_,i_ptr%obj)
         i_ptr => i_ptr%nxt
       end do
     end function
     !--------------------------------
     recursive subroutine obj_show(obj,printobj,passdata,fid)
-      !! 無限多相性オブジェクトを表示するルーチン
-      class(*),intent(in)::obj !! 要素
+      !! show an unlimited polymorphic object
+      class(*),intent(in)::obj !! element
       procedure(obj_show_proc),optional::printobj
-        !! obj_show_procインターフェースを持つユーザー定義型を表示する場合の手続き
-      class(*),intent(in),optional :: passdata !! printobjで使う追加データ
-      integer ,intent(in),optional :: fid !! 装置id
+        !! procedure to show user defined types, which has the `obj_show_proc` interface
+      class(*),intent(in),optional :: passdata !! additional data used in `printobj`
+      integer ,intent(in),optional :: fid !! file id
       integer :: fileid
       logical :: is_shown
-      !ファイルidの設定
+      ! set the file id
       if(present(fid))then
         fileid=fid
       else
@@ -819,11 +819,11 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     subroutine show_floating_point(obj,fileid,is_shown)
-      !* 実数か複素数であれば表示する
+      !* show the object if it is a real or complex number
       !
-      ! 4倍精度のない環境や、`-freal-4-real-8`などの既定の精度を変えるオプションでは、
-      ! 複数の種別が同じ型になる。1つの`select type`に並べると分岐が重複してコンパイル
-      ! できないため、種別ごとに分けている。
+      ! Several kinds become the same type if quadruple precision is not supported, or if an option such as
+      ! `-freal-4-real-8` changes the precision. If they were in one `select type`, the overlapping branches
+      ! could not be compiled. This is why each kind has its own `select type`.
       class(*),intent(in) :: obj
       integer,intent(in) :: fileid
       logical,intent(out) :: is_shown

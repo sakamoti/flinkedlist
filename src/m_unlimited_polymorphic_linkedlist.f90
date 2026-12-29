@@ -335,8 +335,7 @@ module m_unlimited_polymorphic_linkedlist
       if(.not.associated(self%head))return
       inode=>self%head
       ! make the list empty first, so that the finalizer of an element can not reach deallocated elements
-      self%num=0
-      self%head=>null()
+      call list_nullify(self)
       self%list_version_=new_serial()
       do while(associated(inode))
         tmp=>inode%nxt
@@ -493,9 +492,8 @@ module m_unlimited_polymorphic_linkedlist
       class(list_type),intent(inout),target :: self  !! list
       class(*),intent(in) :: obj  !! data to append
       type(node_operator_type),intent(inout),optional :: addloc !! `obj` is added next to this element
-      type(node),pointer :: add,tmp
-      logical :: is_next
-      is_next=.false.
+      type(node),pointer :: add,bef
+      bef=>null()
       if(present(addloc))then
         ! insert data next to the position `addloc`
         if(.not.associated(addloc%parent))then
@@ -509,8 +507,8 @@ module m_unlimited_polymorphic_linkedlist
           return
         endif
         call node_operator_type_update(addloc)
-        is_next=associated(addloc%pos)
-        if(.not.is_next)then
+        bef=>addloc%pos
+        if(.not.associated(bef))then
           if(associated(self%head))then
             write(error_unit,*)"ERROR: NULL POINTER (addloc%pos)"
             write(error_unit,*)"ERROR: Fail to append the data to the list"
@@ -521,23 +519,52 @@ module m_unlimited_polymorphic_linkedlist
         endif
       endif
       call list_new_node(self,obj,add)
-      if(is_next)then
-        add%nxt=>addloc%pos%nxt
-        add%bef=>addloc%pos
-        if(associated(add%nxt)) add%nxt%bef=>add
-        addloc%pos%nxt=>add ! `addloc` still points to the same element
+      call list_link(self,add,bef)
+    end subroutine
+    !--------------------------------
+    subroutine list_link(self,add,bef)
+      !! put an element which is not in a list next to `bef`, or at the head if `bef` is null
+      ! Do not give a component of the list such as `self%head` to `bef`, since it is changed here.
+      class(list_type),intent(inout) :: self
+      type(node),pointer,intent(in) :: add
+      type(node),pointer,intent(in) :: bef
+      type(node),pointer :: nxt
+      if(associated(bef))then
+        nxt=>bef%nxt
+        bef%nxt=>add
       else
-        !add data to the head position
-        if(.not.associated(self%head))then
-          self%head=>add
-        else
-          tmp=>self%head
-          self%head=>add
-          self%head%nxt=>tmp
-          tmp%bef=>self%head
-        endif
+        nxt=>self%head
+        self%head=>add
       endif
+      add%bef=>bef
+      add%nxt=>nxt
+      if(associated(nxt))nxt%bef=>add
       self%num=self%num+1
+    end subroutine
+    !--------------------------------
+    subroutine list_unlink(self,inode)
+      !! take an element out of the list without deallocating it
+      class(list_type),intent(inout) :: self
+      type(node),pointer,intent(in) :: inode
+      if(associated(inode%bef))then
+        inode%bef%nxt=>inode%nxt
+      else
+        self%head=>inode%nxt
+      endif
+      if(associated(inode%nxt))inode%nxt%bef=>inode%bef
+      inode%nxt=>null()
+      inode%bef=>null()
+      self%num=self%num-1
+      ! operators which point to this element must notice that it was removed
+      self%list_version_=new_serial()
+    end subroutine
+    !--------------------------------
+    subroutine list_nullify(self)
+      !! initialize the list without deallocating its elements
+      class(list_type),intent(inout) :: self
+      self%head=>null()
+      self%num=0
+      self%list_version_=0
     end subroutine
     !--------------------------------
     recursive subroutine list_new_node(self,obj,add)
@@ -623,9 +650,7 @@ module m_unlimited_polymorphic_linkedlist
       class is(list_type)
         select type(original)
         class is(list_type)
-          copied%head=>null()
-          copied%num=0
-          copied%list_version_=0
+          call list_nullify(copied)
           call list_copy_elements(copied,original)
         end select
       end select
@@ -640,14 +665,8 @@ module m_unlimited_polymorphic_linkedlist
       inode=>right%head
       do while(associated(inode))
         call list_new_node(left,inode%obj,add)
-        add%bef=>last
-        if(associated(last))then
-          last%nxt=>add
-        else
-          left%head=>add
-        endif
+        call list_link(left,add,last)
         last=>add
-        left%num=left%num+1
         inode=>inode%nxt
       enddo
     end subroutine
@@ -693,7 +712,7 @@ module m_unlimited_polymorphic_linkedlist
       ! Then `delnode` moves to the next element. If the tail was deleted, it is null, and next/prev move it to the new tail.
       class(list_type),intent(inout),target :: self !! list
       class(node_operator_type),intent(inout) :: delnode !! operator which points to the element to delete
-      type(node),pointer :: bef,nxt,deleted
+      type(node),pointer :: nxt,deleted
       ! check the element
       if(allocated(delnode%op_copied_))then
         write(error_unit,'("ERROR: delnode is a copy made by `listarray`. use `listarray_ptr`")')
@@ -718,18 +737,9 @@ module m_unlimited_polymorphic_linkedlist
         write(error_unit,'("ERROR: fail to delete@node_delete")')
         return
       endif
-      ! take the element out of the list
       deleted=>delnode%pos
-      bef=>deleted%bef
       nxt=>deleted%nxt
-      if(associated(bef))then
-        bef%nxt=>nxt
-      else
-        self%head=>nxt
-      endif
-      if(associated(nxt)) nxt%bef=>bef
-      self%num=self%num-1
-      self%list_version_=new_serial()
+      call list_unlink(self,deleted)
       ! move to the next element
       delnode%op_list_version_=self%list_version_
       if(associated(nxt))then
@@ -760,16 +770,14 @@ module m_unlimited_polymorphic_linkedlist
       ! elements in an assignment to an array such as `a=a(1)`
       if(associated(left%head,right%head))return
       ! `copied` keeps its old value with an option such as `-fno-automatic`
-      copied%head=>null()
-      copied%num=0
-      copied%list_version_=0
+      call list_nullify(copied)
       ! copy before deleting the elements of `left`, since `right` may be an element of `left`
       call list_copy_elements(copied,right)
       call list_remove_all(left)
       left%head=>copied%head
       left%num=copied%num
       left%list_version_=copied%list_version_
-      copied%head=>null() ! the elements now belong to `left`, so that the finalizer of `copied` must not deallocate them
+      call list_nullify(copied) ! the elements now belong to `left`. The finalizer of `copied` must not deallocate them
     end subroutine
     !--------------------------------
     recursive subroutine list_sort(self,func,passdata)

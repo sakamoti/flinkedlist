@@ -113,6 +113,34 @@ module m_linkedlist
         if(associated(node_ptr)) call list_t_unlink(self, node_ptr)
     end subroutine
 
+    subroutine list_t_link(self, node_ptr, nxt)
+        !! put a node which is not in a list before `nxt`, or at the tail if `nxt` is null.
+        ! Do not give a component of the list such as `self%head` to `nxt`, since it is changed here.
+        class(list_t), intent(inout) :: self
+        class(node_t), pointer, intent(in) :: node_ptr
+        class(node_t), pointer, intent(in) :: nxt
+        class(node_t), pointer :: bef
+        if(associated(nxt))then
+            bef => nxt%node_link_%bef
+        else
+            bef => self%tail
+        end if
+        ! both links must be set, since a copy made by `source` has the links of the original node
+        node_ptr%node_link_%bef => bef
+        node_ptr%node_link_%nxt => nxt
+        if(associated(bef))then
+            bef%node_link_%nxt => node_ptr
+        else
+            self%head => node_ptr
+        end if
+        if(associated(nxt))then
+            nxt%node_link_%bef => node_ptr
+        else
+            self%tail => node_ptr
+        end if
+        self%n_elements = self%n_elements + 1
+    end subroutine
+
     subroutine list_t_unlink(self, node_ptr)
         !! detach a node from the list without deallocating it.
         !! The current node moves to the next one if it is detached.
@@ -153,30 +181,17 @@ module m_linkedlist
             node_ptr => node_ptr%node_link_%nxt
         end do
         call left%clear()
-        left%head => copied%head
-        left%tail => copied%tail
-        left%n_elements = copied%n_elements
+        call left%extend(copied)
     end subroutine
 
     subroutine list_t_append(self, node)
         !! add a copy of `node` to the tail of the list
         class(list_t),intent(inout) :: self
         class(node_t),intent(in) :: node
-        class(node_t),pointer :: node_copy
+        class(node_t),pointer :: node_copy, nxt
         allocate(node_copy,source=node)
-        ! `node` may be a copy of a node in a list, so that its links must be reset
-        node_copy%node_link_%nxt => null()
-        node_copy%node_link_%bef => null()
-        ! add data to the tail position
-        if(.not.associated(self%tail))then
-            self%head => node_copy
-            self%tail => node_copy
-        else
-            node_copy%node_link_%bef => self%tail
-            self%tail%node_link_%nxt => node_copy
-            self%tail => node_copy
-        endif
-        self%n_elements = self%n_elements + 1
+        nxt => null()
+        call list_t_link(self, node_copy, nxt)
     end subroutine
 
     subroutine list_t_extend(self, extend_list)
@@ -226,23 +241,11 @@ module m_linkedlist
             return
         end if
         allocate(node_copy,source=node)
-        if(loc==1)then
-            node_copy%node_link_%bef => null()
-            node_copy%node_link_%nxt => self%head
-            self%head => node_copy
-            node_copy%node_link_%nxt%node_link_%bef => node_copy
-            self%n_elements = self%n_elements + 1
-            return
-        end if
         node_ptr => self%head
-        do i=2,loc-1
+        do i=2,loc
             node_ptr => node_ptr%node_link_%nxt
         end do
-        node_copy%node_link_%bef => node_ptr
-        node_copy%node_link_%nxt => node_ptr%node_link_%nxt
-        node_ptr%node_link_%nxt%node_link_%bef => node_copy
-        node_ptr%node_link_%nxt => node_copy
-        self%n_elements = self%n_elements + 1
+        call list_t_link(self, node_copy, node_ptr)
     end subroutine
 
     recursive subroutine list_t_clear(self)

@@ -24,6 +24,17 @@ module m_linkedlist
         !! assign it to the node (`node = new_value`), since an assignment does not change the links.
         !!
         !! @note
+        !! `append` and `insert` copy a node by `allocate(..., source=)`, which does not call the assignment
+        !! defined for your type. A type whose finalizer deallocates its pointer component can not be a node,
+        !! since the pointer is deallocated twice. Use an allocatable component instead.
+        !!
+        !! @note
+        !! With gfortran 15.2, use `class(your_node_t),allocatable` for a component of its own type (such as a
+        !! tree), since the inner values of `type(your_node_t),allocatable` are shared without being copied.
+        !! A node can not have an empty string in a `class(*),allocatable` component. Use
+        !! `character(:),allocatable` instead.
+        !!
+        !! @note
         !! gfortran 15.2 can not compile some assignments to nodes, since the links have their own
         !! assignment.
         !!
@@ -34,6 +45,13 @@ module m_linkedlist
         ! The names of private components also collide with the names in extended types, so that
         ! an unusual name is used.
         type(link_t),private :: node_link_ = link_t()
+    end type
+
+    type,private :: old_node_t
+        !! the old value of a variable which was given a new value
+        ! This is always allocated by a pointer. A local variable `class(node_t),allocatable` is not initialized
+        ! in a `recursive` procedure, if gfortran 15.2 is used with `-fno-automatic`.
+        class(node_t),allocatable :: val
     end type
 
     type :: list_t
@@ -312,9 +330,13 @@ module m_linkedlist
         integer,intent(in) :: loc
         class(node_t),allocatable,intent(inout) :: node_allocatable
         class(node_t),pointer :: node_ptr
-        if(allocated(node_allocatable)) deallocate(node_allocatable)
+        type(old_node_t),pointer :: old
+        ! the old value may have this list, so that it is deallocated after the copy
+        allocate(old)
+        if(allocated(node_allocatable)) call move_alloc(node_allocatable, old%val)
         call self%get_nodeclass(loc, node_ptr)
         if(associated(node_ptr)) allocate(node_allocatable, source = node_ptr)
+        deallocate(old)
     end subroutine
 
     subroutine list_t_set_current_node_to_head(self)
@@ -386,12 +408,14 @@ module m_linkedlist
         class(list_t),intent(inout) :: self
         class(node_t),allocatable,intent(inout) :: node_allocatable
         class(node_t),pointer :: node_ptr
-        ! deallocate first, since the finalizer of the old value may remove the current node
-        if(allocated(node_allocatable)) deallocate(node_allocatable)
+        type(old_node_t),pointer :: old
+        ! the old value may have this list, or its finalizer may remove the current node, so that it is
+        ! deallocated after the copy
+        allocate(old)
+        if(allocated(node_allocatable)) call move_alloc(node_allocatable, old%val)
         node_ptr => self%current_node
-        if(associated(node_ptr))then
-            allocate(node_allocatable, source = node_ptr)
-        end if
+        if(associated(node_ptr)) allocate(node_allocatable, source = node_ptr)
+        deallocate(old)
     end subroutine
 
     logical function list_t_is_current_node_null(self)

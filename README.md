@@ -144,6 +144,9 @@ Please check these codes for more examples.
     - `allocate(b, source=a)`
     - a structure constructor of a type which has a list as its component (`your_type(list=a)`)
   - Do not assign a list in the finalizer of an element. It can be a recursive call of the assignment.
+  - A type whose finalizer deallocates its pointer component can not be an element. The elements are copied by `allocate(..., source=)`, which does not call the assignment defined for the type, so that the pointer is deallocated twice. Use an allocatable component instead.
+  - If a type has a component of its own type (such as a tree), declare it as `class(your_type),allocatable`. With gfortran 15.2, the inner values of `type(your_type),allocatable` are not copied but shared, and deallocated twice. (If the component is an array, gfortran 15.2 does not deallocate the inner values of a local variable of the type, even without this library.)
+  - With gfortran 15.2, the program crashes if an element has an empty string in a `class(*),allocatable` component. Use a `character(:),allocatable` component for strings. An empty string itself can be an element.
 - `m_linkedlist.f90`
   - Nodes are not deallocated automatically. Call `clear` before a list goes out of scope.
   - Do not pass a list which has nodes to an `intent(out)` argument, since the nodes can not be deallocated any more. Use `intent(inout)` and call `clear` first.
@@ -157,9 +160,10 @@ Please check these codes for more examples.
   - Elements are deallocated automatically.
   - Do not call `delall`, or `init` and `head` of an operator, in the finalizer of an element. They can be recursive calls, like an assignment.
   - The function given to `sort` must decide the order of any two elements, since not all pairs are compared. If a list has data of several types, decide also the order between the types, for example numbers before strings. If the function returns `.false.` for such pairs, the numbers may not be sorted, either.
-  - A type whose finalizer deallocates its pointer component can not be an element. The elements are copied by `allocate(..., source=)`, which does not call the assignment defined for the type, so that the pointer is deallocated twice. Use an allocatable component instead.
+  - If a type has a `list_type` component or extends `list_type`, do not assign it (`b = a`) while the list of `b` has elements. With gfortran 15.2, the elements of `b` are deallocated twice. Call `delall` for the list of `b` first (`call b%list%delall()`), or assign each component (`b%list = a%list`). For an extended type, assign the parent (`b%list_type = a%list_type`) and the other components.
+  - With gfortran 15.2, do not use an array of lists in functions such as `cshift`, `reshape`, `pack` and `spread`, and do not put variables of a type which has a list as its component in an array constructor (`[x, y]`). The elements of the original lists are deallocated. Use `do`, or a vector subscript such as `b = a([2,1])`.
   - With gfortran 15.2, do not return a type which has a list as its component, or an allocatable array of lists, from a function. The elements are deallocated twice. Use an argument of a subroutine instead. A function can return a single `list_type`.
   - `listarray` returns copies of the elements. Use `listarray_ptr` to change or delete the elements in the list.
-  - If elements are lists, do not assign the result of `listarray` to another variable (`array2 = array1`). Call `listarray` again instead.
+  - If elements are lists or empty strings, do not assign the result of `listarray` to another variable (`array2 = array1`). Inner lists would be deallocated twice, and the program crashes at an empty string with gfortran 15.2. Call `listarray` again instead.
   - Call `init` of `node_operator_type` again after its list is deallocated, even if the list is allocated again.
   - `list_type` can be an element of another list, but `list_t` of `m_linkedlist` and a user defined type which has a list as its component can not.

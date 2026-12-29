@@ -26,6 +26,11 @@ module linkedlist_regression_types
         final :: tree_final
     end type
 
+    type,extends(node_t) :: branch_t
+        !! no finalizer, so that a copy which shares the inner list can be deallocated
+        type(list_t) :: children
+    end type
+
     type,extends(node_t) :: remover_t
         !! the finalizer removes a node of another list
         type(list_t),pointer :: other => null()
@@ -123,6 +128,9 @@ program test_m_linkedlist_regression
     call change_node_by_assignment()
     call use_list_in_finalizer()
     call get_copy_in_finalizer()
+    call get_copy_from_inner_list(.true.)
+    call get_copy_from_inner_list(.false.)
+    call remove_current_node_in_finalizer()
     write(output_unit,*) "test_m_linkedlist_regression: all tests passed"
 
   contains
@@ -518,6 +526,64 @@ program test_m_linkedlist_regression
       call activate(node)
       call list%get_current_nodeclass(node)
       call check(list, [1], "get: copy in a finalizer")
+      call list%clear()
+    end subroutine
+
+    subroutine get_copy_from_inner_list(is_current)
+      !! the list is a component of the value which is replaced
+      logical, intent(in) :: is_current
+      type(list_t) :: list
+      type(list_t), pointer :: inner
+      class(node_t), pointer :: ptr
+      class(node_t), allocatable, target :: node
+      call list%append(branch_t())
+      call list%get_nodeclass(1, ptr)
+      inner => children_of(ptr)
+      call fill(inner, [1,2])
+      call list%get_nodeclass(1, node)
+      ptr => node
+      inner => children_of(ptr)
+      if(is_current)then
+        call inner%set_current_node_to_tail()
+        call inner%get_current_nodeclass(node)
+      else
+        call inner%get_nodeclass(2, node)
+      end if
+      ptr => node
+      if(node_value(ptr) /= 2) call fail("get: copy from a list in the old value")
+      call list%get_nodeclass(1, ptr)
+      inner => children_of(ptr)
+      call check(inner, [1,2], "get: list after a copy from the old value")
+      call inner%clear()
+      call list%clear()
+    end subroutine
+
+    function children_of(node_ptr) result(children)
+      class(node_t), pointer, intent(in) :: node_ptr
+      type(list_t), pointer :: children
+      children => null()
+      select type(node_ptr)
+      type is(branch_t)
+        children => node_ptr%children
+      end select
+    end function
+
+    subroutine remove_current_node_in_finalizer()
+      !! the finalizer of the old value removes the node which is copied
+      type(list_t), target :: list
+      class(node_t), allocatable, target :: node
+      class(node_t), pointer :: ptr
+      call fill(list, [1,2])
+      call list%set_current_node_to_head()
+      allocate(remover_t::node)
+      select type(node)
+      type is(remover_t)
+        node%other => list
+      end select
+      call list%get_current_nodeclass(node)
+      ptr => node
+      if(node_value(ptr) /= 1) call fail("get_current: node removed by a finalizer")
+      call check(list, [2], "get_current: list after a finalizer")
       call list%clear()
     end subroutine
 

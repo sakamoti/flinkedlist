@@ -42,6 +42,13 @@ module m_unlimited_polymorphic_linkedlist
     class(*),pointer :: obj=>null()
   end type
 
+  type,private :: old_value_type
+    !! the old value of a variable which was given a new value
+    ! This is always allocated by a pointer. A local variable `class(*),allocatable` is not initialized in a
+    ! `recursive` procedure, if gfortran 15.2 is used with `-fno-automatic`.
+    class(*),allocatable :: val
+  end type
+
   type,public :: node_operator_type
     !* operator which points to an element of a list
     ! 
@@ -54,6 +61,7 @@ module m_unlimited_polymorphic_linkedlist
     ! 
     ! If elements are lists, do not assign an array made by `listarray` to another variable.
     ! The inner lists would be shared and deallocated twice. Call `listarray` again instead.
+    ! An empty string in the array also stops the program with gfortran 15.2.
     ! (A defined assignment can not solve this, since `x=x` then accesses freed memory with gfortran 15.2.
     ! For a similar reason there is no finalizer: gfortran 15.2 finalizes the array which a function returned
     ! after it was deallocated)
@@ -81,6 +89,17 @@ module m_unlimited_polymorphic_linkedlist
     !! `list_type` can be an element (it is copied), but a type which has `list_type` as its component can not.
     !! The list in the component would be shared without being copied, and deallocated twice.
     !! For the same reason, a type whose finalizer deallocates its pointer component can not be an element.
+    !!
+    !! @note
+    !! With gfortran 15.2, use `class(your_type),allocatable` for a component of its own type (such as a tree),
+    !! since the inner values of `type(your_type),allocatable` are shared without being copied. An element can
+    !! not have an empty string in a `class(*),allocatable` component. Use `character(:),allocatable` instead.
+    !!
+    !! @note
+    !! If a type has `list_type` as its component or extends `list_type`, call `delall` for the left side before
+    !! an assignment of the type, or assign each component. Otherwise gfortran 15.2 deallocates the old elements
+    !! twice. It also deallocates the elements of the original lists after `cshift`, `reshape`, `pack` or
+    !! `spread` of an array of lists, and after an array constructor of a type which has a list.
     !!
     !! @note
     !! Avoid `delall`, an assignment to a list, and `init` and `head` of an operator in the finalizer of an
@@ -277,24 +296,15 @@ module m_unlimited_polymorphic_linkedlist
       !! `res` is not allocated if there is no element.
       class(node_operator_type),intent(in),target :: self !! operator which points to an element of a list
       class(*),allocatable,intent(inout) :: res !! unlimited polymorphic object (copy of the element)
-      class(*),pointer :: ptr,copied
-      if(allocated(res))then
-        if(is_list(res))then
-          ! `res` may be the list which has the element, so that the element is copied before `res` is deallocated
-          call self%get_ptr(ptr)
-          copied=>null()
-          if(associated(ptr))call copy_to_pointer(copied,ptr)
-          deallocate(res)
-          if(.not.associated(copied))return
-          call copy_to_allocatable(res,copied)
-          deallocate(copied)
-          return
-        endif
-        deallocate(res)
-      endif
+      class(*),pointer :: ptr
+      type(old_value_type),pointer :: old
+      ! `res` may have the list which has the element, so that the old value is deallocated after the copy.
+      ! `move_alloc` can be used here, though it loses the length of a string, since `old` is only deallocated
+      allocate(old)
+      if(allocated(res))call move_alloc(res,old%val)
       call self%get_ptr(ptr)
-      if(.not.associated(ptr))return
-      call copy_to_allocatable(res,ptr)
+      if(associated(ptr))call copy_to_allocatable(res,ptr)
+      deallocate(old)
     end subroutine
     !--------------------------------
     impure elemental subroutine node_operator_type_check_parent(elpt)
@@ -618,16 +628,6 @@ module m_unlimited_polymorphic_linkedlist
       endif
     end subroutine
     !--------------------------------
-    logical function is_list(obj)
-      !! true if `obj` is `list_type` or a type which extends it
-      class(*),intent(in) :: obj
-      is_list=.false.
-      select type(obj)
-      class is(list_type)
-        is_list=.true.
-      end select
-    end function
-    !--------------------------------
     integer function empty_string_kind(obj)
       !* return the kind of the character if `obj` is an empty string, otherwise return -1
       !
@@ -772,6 +772,9 @@ module m_unlimited_polymorphic_linkedlist
       type(list_type),intent(in) :: right !! right side of the assignment
         !! If this is `class`, components added in an extended type are not copied by an assignment of the type
       type(list_type) :: copied
+      type(node),pointer :: old
+      ! If `left` is a component or the parent of another type, gfortran 15.2 finalizes a copy of `left` before
+      ! this is called, so that `left%head` points to deallocated elements. It can not be detected here.
       ! do nothing if both are the same list. `right` must be kept, since it is used again for the other
       ! elements in an assignment to an array such as `a=a(1)`
       if(associated(left%head,right%head))return
@@ -779,11 +782,13 @@ module m_unlimited_polymorphic_linkedlist
       call list_nullify(copied)
       ! copy before deleting the elements of `left`, since `right` may be an element of `left`
       call list_copy_elements(copied,right)
-      call list_remove_all(left)
+      ! exchange the elements first, since the finalizers of the old ones may use `left`
+      old=>left%head
       left%head=>copied%head
       left%num=copied%num
       left%list_version_=copied%list_version_
-      call list_nullify(copied) ! the elements now belong to `left`. The finalizer of `copied` must not deallocate them
+      copied%head=>old
+      call list_remove_all(copied)
     end subroutine
     !--------------------------------
     recursive subroutine list_sort(self,func,passdata)

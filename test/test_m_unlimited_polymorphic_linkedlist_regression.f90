@@ -28,7 +28,12 @@ module polymorphic_regression_types
     contains
       final :: watcher_final
   end type
-  integer,parameter :: action_none=0,action_count=1,action_delete_head=2,action_get_alloc=3
+  integer,parameter :: action_none=0,action_count=1,action_delete_head=2,action_get_alloc=3,action_append=4
+
+  type :: holder_type
+    type(list_type) :: list
+    integer :: id=0
+  end type
   integer :: n_elements=0
   integer :: n_compared=0
 
@@ -84,6 +89,8 @@ module polymorphic_regression_types
         n_elements=self%list%count()
         call node%init(self%list)
         call node%get_alloc(var)
+      case(action_append)
+        call self%list%append(99)
       end select
     end subroutine
 
@@ -198,6 +205,9 @@ program test_m_unlimited_polymorphic_linkedlist_regression
   call delete_next_element_in_finalizer()
   call get_alloc_in_finalizer()
   call get_alloc_from_list_in_same_variable()
+  call get_alloc_from_holder_in_same_variable()
+  call append_in_finalizer_during_assignment()
+  call assign_holder()
   write(output_unit,*) "test_m_unlimited_polymorphic_linkedlist_regression: all tests passed"
 
   contains
@@ -991,6 +1001,58 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       call list%delall()
       call node%get_alloc(var)
       if(allocated(var))call fail("get_alloc: list must be deallocated if there is no element")
+    end subroutine
+
+    subroutine get_alloc_from_holder_in_same_variable()
+      !! the list which the operator points to is a component of the value which is replaced
+      type(node_operator_type) :: node
+      class(*),allocatable,target :: var
+      allocate(holder_type::var)
+      select type(var)
+      type is(holder_type)
+        call fill(var%list,[7,8])
+        call node%init(var%list)
+      end select
+      call node%get_alloc(var)
+      select type(var)
+      type is(integer)
+        if(var/=7)call fail("get_alloc: element of a list in the old value")
+      class default
+        call fail("get_alloc: type of the element of a list in the old value")
+      end select
+    end subroutine
+
+    subroutine append_in_finalizer_during_assignment()
+      !! the element which a finalizer appends to the left side must not be lost
+      type(list_type),target :: list,other
+      type(watcher_type) :: element
+      call fill(other,[1,2])
+      element%list=>list
+      element%action=action_append
+      call list%append(element)
+      element%action=action_none
+      list=other
+      call check(list,[99,1,2],"assignment: append in a finalizer")
+      call check(other,[1,2],"assignment: right side after a finalizer")
+    end subroutine
+
+    subroutine assign_holder()
+      !! the ways written in README to assign a type which has a list, if the left side has elements
+      type(holder_type) :: holder,other
+      type(named_list_type) :: list,copied
+      call fill(holder%list,[1,2])
+      holder%id=5
+      call fill(other%list,[3])
+      call other%list%delall()
+      other=holder
+      call check(other%list,[1,2],"holder: assignment after delall")
+      if(other%id/=5)call fail("holder: component")
+      other%list=holder%list
+      call check(other%list,[1,2],"holder: assignment of the component")
+      call fill(list%list_type,[1,2])
+      call fill(copied%list_type,[3])
+      copied%list_type=list%list_type
+      call check(copied%list_type,[1,2],"extended list: assignment of the parent")
     end subroutine
 
     integer function length_of(var)

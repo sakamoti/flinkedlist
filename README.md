@@ -97,7 +97,9 @@ flinkedlist = {git = "https://github.com/sakamoti/flinkedlist.git"}
 
 ## DOCUMENT (API)
 (Not yet fully prepared)
-If you don't have documentation tool, you should first install
+The documentation of the `main` branch is available at <https://sakamoti.github.io/flinkedlist/>.
+
+You can also generate it on your computer. If you don't have documentation tool, you should first install
 [`ford`](https://forddocs.readthedocs.io/en/latest/index.html).
 ```bash
 pip install ford

@@ -1,0 +1,48 @@
+# Generate the API documentation by ford, and publish it on GitHub Pages.
+# This needs "GitHub Actions" as the source in Settings > Pages of the repository.
+name: docs
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # run it manually from the Actions tab
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Install Graphviz, which ford needs to draw graphs
+        run: sudo apt-get update && sudo apt-get install -y graphviz
+      - name: Install ford
+        run: pip install ford==7.0.13
+      - name: Generate the documentation
+        run: ford flinkedlist-doc-ford-settings.md
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: doc-flinkedlist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

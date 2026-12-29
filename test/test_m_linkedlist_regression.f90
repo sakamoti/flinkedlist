@@ -5,6 +5,10 @@ module linkedlist_regression_types
     implicit none
     public
 
+    type,extends(node_t) :: i32node_t
+        integer :: idx = 0
+    end type
+
     type,extends(node_t) :: page_t
         character(len=:),allocatable :: link
         integer :: unlink = 0
@@ -47,6 +51,13 @@ module linkedlist_regression_types
     integer(int64) :: n_entries = 0
 
   contains
+    function i32node_factory(idx) result(node)
+        ! not `class(i32node_t), allocatable`, since gfortran 15.2 does not deallocate such a result
+        integer,intent(in) :: idx
+        type(i32node_t) :: node
+        node%idx = idx
+    end function
+
     recursive subroutine tree_final(self)
         type(tree_t),intent(inout) :: self
         call self%children%clear()
@@ -79,7 +90,6 @@ end module
 program test_m_linkedlist_regression
     !! Regression tests for `m_linkedlist`. Stops with a non-zero status on failure.
     use m_linkedlist
-    use mynode
     use linkedlist_regression_types
     use iso_fortran_env
     implicit none

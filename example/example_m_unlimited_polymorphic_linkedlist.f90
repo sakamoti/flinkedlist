@@ -113,7 +113,7 @@ program check
       do i=1,4
         call node%next()
       end do
-      write(*,'("  4th element=")',advance='no') 
+      write(*,'("  5th element=")',advance='no') 
       call list%show(node) ! show inside the list object
       call node%get_alloc(val) !newly allocated value
       call node%get_ptr(val_ptr ) ! pointer points inside the list

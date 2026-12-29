@@ -44,6 +44,8 @@ cd flinkedlist
 pip install fpm
 # build and run test program
 fpm test
+# build and run example programs
+fpm run --example "*"
 ```
 
 To use `flinkedlist` within your fpm project, add the following to your `fpm.toml` file:
@@ -127,10 +129,10 @@ end program
 
 Please check these codes for more examples.
 - Usage of `m_unlimited_polymorphic_linkedlist.f90`
-  - `test/test_m_unlimited_polymorphic_linkedlist.f90`
+  - `example/example_m_unlimited_polymorphic_linkedlist.f90`
 - Usage of `m_linkedlist.f90`
-  - `test/test_m_linkedlist.f90`
-  - `test/m_linkedlist_node_definitioin.f90`
+  - `example/example_m_linkedlist.f90`
+  - `example/m_linkedlist_node_definitioin.f90`
 
 ## NOTES
 - Both modules

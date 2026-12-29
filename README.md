@@ -154,6 +154,7 @@ Please check these codes for more examples.
 - `m_unlimited_polymorphic_linkedlist.f90`
   - Elements are deallocated automatically.
   - Do not call `delall`, or `init` and `head` of an operator, in the finalizer of an element. They can be recursive calls, like an assignment.
+  - The function given to `sort` must decide the order of any two elements, since not all pairs are compared. If a list has data of several types, decide also the order between the types, for example numbers before strings. If the function returns `.false.` for such pairs, the numbers may not be sorted, either.
   - A type whose finalizer deallocates its pointer component can not be an element. The elements are copied by `allocate(..., source=)`, which does not call the assignment defined for the type, so that the pointer is deallocated twice. Use an allocatable component instead.
   - With gfortran 15.2, do not return a type which has a list as its component, or an allocatable array of lists, from a function. The elements are deallocated twice. Use an argument of a subroutine instead. A function can return a single `list_type`.
   - `listarray` returns copies of the elements. Use `listarray_ptr` to change or delete the elements in the list.

@@ -36,6 +36,12 @@ module m_unlimited_polymorphic_linkedlist
       final :: node_final
   end type
 
+  type,private :: obj_pointer_type
+    !! pointer to the data of an element, which is used to sort a list
+    ! `node` can not be used for this, since its finalizer deallocates `obj`
+    class(*),pointer :: obj=>null()
+  end type
+
   type,public :: node_operator_type
     !* operator which points to an element of a list
     ! 
@@ -117,7 +123,7 @@ module m_unlimited_polymorphic_linkedlist
       class(*),intent(in) :: one !! element 1 to compare
       class(*),intent(in) :: two !! element 2 to compare
       class(*),intent(in),optional :: passdata !! additional data for the comparison
-      logical :: is_swap !! TRUE if `one` and `two` should be swapped
+      logical :: is_swap !! TRUE if `two` should be before `one`. FALSE if they are equal, to keep their order
     end function
     subroutine obj_show_proc(obj,passdata,fid)
       !! procedure to show a user defined type in `obj_show`
@@ -781,38 +787,64 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_sort(self,func,passdata)
-      !! sort the elements by exchanging them. The order of equal elements is not kept.
+      !! sort the elements (merge sort). The order of two elements is kept if `func` returns FALSE for them.
+      !!
+      !! `func` must give the order of any two elements, since not all pairs are compared. If the list has data
+      !! of several types, decide also the order between the types, for example numbers before strings.
       !!
       !! Only the data is moved. An operator stays at the same position in the list, so that it points to
       !! another element after the sort.
       class(list_type),intent(inout),target :: self
       procedure(list_sort_func) :: func !! function which has the `list_sort_func` interface
       class(*),intent(in),optional :: passdata !! additional parameter
-      class(node),pointer :: ipt
-      class(node),pointer :: jpt
-      class(*),pointer :: tmpptr
-      ! if list node is less than 1, sort is not needed
+      type(obj_pointer_type),allocatable :: objs(:),work(:)
+      type(node),pointer :: inode
+      integer :: i
       if(self%num<=1)return
-      ipt=>null()
-      jpt=>null()
-      !func(one,two)result(is_swap)
-      ! is_swap is TRUE if `one` and `two` should be swapped
-      ipt=>self%head
-      do
-        if(.not.associated(ipt))exit
-        jpt=>ipt%nxt
-        do
-          if(.not.associated(jpt))exit
-          ! check swapping
-          if(func(ipt%obj,jpt%obj,passdata))then
-            tmpptr=>ipt%obj
-            ipt%obj=>jpt%obj
-            jpt%obj=>tmpptr
+      allocate(objs(self%num),work(self%num/2))
+      inode=>self%head
+      do i=1,size(objs)
+        objs(i)%obj=>inode%obj
+        inode=>inode%nxt
+      enddo
+      call sort_objects(objs,work,func,passdata)
+      inode=>self%head
+      do i=1,size(objs)
+        inode%obj=>objs(i)%obj
+        inode=>inode%nxt
+      enddo
+    end subroutine
+    !--------------------------------
+    recursive subroutine sort_objects(objs,work,func,passdata)
+      !! sort an array of pointers by merge sort
+      type(obj_pointer_type),intent(inout) :: objs(:)
+      type(obj_pointer_type),intent(inout) :: work(:) !! work area, which needs a half size of `objs`
+      procedure(list_sort_func) :: func
+      class(*),intent(in),optional :: passdata
+      integer :: half,left,right,i
+      half=size(objs)/2
+      if(half==0)return
+      call sort_objects(objs(:half),work,func,passdata)
+      call sort_objects(objs(half+1:),work,func,passdata)
+      ! nothing to do if the two halves are already in the correct order
+      if(.not.func(objs(half)%obj,objs(half+1)%obj,passdata))return
+      ! merge the left half, which is moved to `work`, and the right half
+      do i=1,half
+        work(i)%obj=>objs(i)%obj
+      enddo
+      left=1
+      right=half+1
+      do i=1,size(objs)
+        if(left>half)exit ! the rest of the right half is already in place
+        if(right<=size(objs))then
+          if(func(work(left)%obj,objs(right)%obj,passdata))then
+            objs(i)%obj=>objs(right)%obj
+            right=right+1
+            cycle
           endif
-          ! next pointer
-          jpt=>jpt%nxt
-        enddo
-        ipt=>ipt%nxt
+        endif
+        objs(i)%obj=>work(left)%obj
+        left=left+1
       enddo
     end subroutine
     !--------------------------------

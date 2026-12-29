@@ -30,6 +30,7 @@ module polymorphic_regression_types
   end type
   integer,parameter :: action_none=0,action_count=1,action_delete_head=2,action_get_alloc=3
   integer :: n_elements=0
+  integer :: n_compared=0
 
   contains
     recursive subroutine show_inner_list(obj,passdata,fid)
@@ -100,6 +101,40 @@ module polymorphic_regression_types
       end select
     end subroutine
 
+    logical function is_larger_with_count(one,two,passdata)
+      class(*),intent(in) :: one,two
+      class(*),intent(in),optional :: passdata
+      n_compared=n_compared+1
+      is_larger_with_count=is_larger(one,two)
+    end function
+
+    logical function is_larger_tens(one,two,passdata)
+      !! compare numbers without their last digits
+      class(*),intent(in) :: one,two
+      class(*),intent(in),optional :: passdata
+      is_larger_tens=.false.
+      select type(one)
+      type is(integer)
+        select type(two)
+        type is(integer)
+          is_larger_tens=one/10>two/10
+        end select
+      end select
+    end function
+
+    logical function is_longer(one,two,passdata)
+      class(*),intent(in) :: one,two
+      class(*),intent(in),optional :: passdata
+      is_longer=.false.
+      select type(one)
+      type is(character(len=*))
+        select type(two)
+        type is(character(len=*))
+          is_longer=len(one)>len(two)
+        end select
+      end select
+    end function
+
     logical function compare_by_passdata(one,two,passdata)
       class(*),intent(in) :: one,two
       class(*),intent(in),optional :: passdata
@@ -148,6 +183,11 @@ program test_m_unlimited_polymorphic_linkedlist_regression
   call reset_assigned_list()
   call append_empty_ucs4_string()
   call sort_with_passdata()
+  call sort_lists_of_each_length()
+  call sort_equal_elements()
+  call sort_strings()
+  call sort_long_list()
+  call sort_with_operator()
   call show_contents()
   call show_with_additional_data()
   call move_from_deleted_element(.true.)
@@ -675,6 +715,97 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       call node%init(list)
       call node%get_alloc(var)
       if(.not.allocated(var))call fail("empty UCS-4 string")
+    end subroutine
+
+    subroutine sort_lists_of_each_length()
+      type(list_type) :: list
+      integer :: values(20),n,i,j,k,tmp,seed
+      seed=1
+      do n=0,size(values)
+        do k=1,5
+          values=[(i,i=1,size(values))]
+          do i=n,2,-1
+            seed=mod(seed*137+29,4096)
+            j=1+mod(seed/8,i)
+            tmp=values(i)
+            values(i)=values(j)
+            values(j)=tmp
+          end do
+          call list%delall()
+          call fill(list,values(:n))
+          call list%sort(is_larger)
+          call check(list,[(i,i=1,n)],"sort: list of each length")
+        end do
+      end do
+    end subroutine
+
+    subroutine sort_equal_elements()
+      type(list_type),target :: list
+      type(node_operator_type) :: node
+      integer,parameter :: expected(5)=[2,2,1,1,1]
+      integer :: i
+      call fill(list,[31,12,33,14,25,16,32])
+      call list%sort(is_larger_tens)
+      call check(list,[12,14,16,25,31,33,32],"sort: order of equal elements")
+      ! the function returns TRUE for equal elements in both directions
+      call list%delall()
+      call fill(list,[1,2,1,2,1])
+      call list%sort(compare_by_passdata,1)
+      if(list%count()/=size(expected))call fail("sort: number of equal elements")
+      call node%init(list)
+      do i=1,size(expected)
+        if(value_of(node)/=expected(i))call fail("sort: TRUE for equal elements")
+        call node%next()
+      end do
+    end subroutine
+
+    subroutine sort_strings()
+      !! each string must keep its length
+      type(list_type),target :: list
+      type(node_operator_type) :: node
+      class(*),pointer :: ptr
+      integer :: i
+      call list%append("ccc")
+      call list%append("")
+      call list%append("dddd")
+      call list%append("a")
+      call list%append("bb")
+      call list%sort(is_longer)
+      call node%init(list)
+      do i=0,4
+        call node%get_ptr(ptr)
+        select type(ptr)
+        type is(character(len=*))
+          if(len(ptr)/=i.or.ptr/=repeat(achar(96+max(i,1)),i))call fail("sort: string")
+        class default
+          call fail("sort: type of a string")
+        end select
+        call node%next()
+      end do
+    end subroutine
+
+    subroutine sort_long_list()
+      !! the number of comparisons must not be proportional to the square of the number of elements
+      type(list_type) :: list
+      integer,parameter :: n=1008 ! a prime number minus 1, so that the values are all different
+      integer :: i
+      call fill(list,[(mod(i*387,n+1),i=1,n)])
+      n_compared=0
+      call list%sort(is_larger_with_count)
+      call check(list,[(i,i=1,n)],"sort: long list")
+      if(n_compared>10*n)call fail("sort: too many comparisons")
+    end subroutine
+
+    subroutine sort_with_operator()
+      !! an operator stays at the same position, and it still works after the sort
+      type(list_type),target :: list
+      type(node_operator_type) :: node
+      call fill(list,[3,1,2])
+      call node%init(list)
+      call list%sort(is_larger)
+      if(value_of(node)/=1)call fail("sort: operator at the head")
+      call list%delete(node)
+      call check(list,[2,3],"sort: delete after sort")
     end subroutine
 
     subroutine sort_with_passdata()

@@ -102,6 +102,15 @@ module m_unlimited_polymorphic_linkedlist
     !! `spread` of an array of lists, and after an array constructor of a type which has a list.
     !!
     !! @note
+    !! Do not change a list which is a dummy argument with the `value` attribute, since it shares the elements
+    !! with the actual argument. Do not use a list in a `private` or `firstprivate` clause of OpenMP. Declare it in
+    !! a `block` or a procedure inside the parallel region, since gfortran 15.2 does not initialize a `private` list.
+    !!
+    !! @note
+    !! If a function returns `list_type`, assign the result to a variable first (`b=f()`). gfortran 15.2 does not
+    !! deallocate the elements of the result if the function is called in an expression or an array constructor.
+    !!
+    !! @note
     !! Avoid `delall`, an assignment to a list, and `init` and `head` of an operator in the finalizer of an
     !! element. They are not `recursive`, but the finalizer may be called in the same procedure.
     type(node),pointer,private :: head=>null() !! list head
@@ -505,6 +514,9 @@ module m_unlimited_polymorphic_linkedlist
       !! append a copy of `obj` to the head of the list, or next to the element which `addloc` points to
       !!
       !! If the list is empty, `obj` is added even if `addloc` points to no element.
+      !!
+      !! Do not give a function result which is `class(...),allocatable` directly to `obj`, since gfortran 15.2 does
+      !! not deallocate it. Assign it to a variable first.
       class(list_type),intent(inout),target :: self  !! list
       class(*),intent(in) :: obj  !! data to append
       type(node_operator_type),intent(inout),optional :: addloc !! `obj` is added next to this element
@@ -799,20 +811,33 @@ module m_unlimited_polymorphic_linkedlist
       !!
       !! Only the data is moved. An operator stays at the same position in the list, so that it points to
       !! another element after the sort.
+      !!
+      !! `func` must not append elements to this list or delete them. If it does, an error is shown and the
+      !! elements are not sorted.
       class(list_type),intent(inout),target :: self
       procedure(list_sort_func) :: func !! function which has the `list_sort_func` interface
       class(*),intent(in),optional :: passdata !! additional parameter
       type(obj_pointer_type),allocatable :: objs(:),work(:)
       type(node),pointer :: inode
-      integer :: i
+      integer(int64) :: version
+      integer :: num,i
+      logical :: is_changed
       if(self%num<=1)return
-      allocate(objs(self%num),work(self%num/2))
+      num=self%num
+      version=self%list_version_
+      allocate(objs(num),work(num/2))
       inode=>self%head
       do i=1,size(objs)
         objs(i)%obj=>inode%obj
         inode=>inode%nxt
       enddo
-      call sort_objects(objs,work,func,passdata)
+      call sort_objects(self,num,version,objs,work,func,is_changed,passdata)
+      if(is_changed)then
+        ! the elements still have their own data here, so that the list can be used as it is
+        write(error_unit,'("ERROR: the list was changed by the function given to `sort`")')
+        write(error_unit,'("ERROR: fail to sort the list")')
+        return
+      endif
       inode=>self%head
       do i=1,size(objs)
         inode%obj=>objs(i)%obj
@@ -820,19 +845,31 @@ module m_unlimited_polymorphic_linkedlist
       enddo
     end subroutine
     !--------------------------------
-    recursive subroutine sort_objects(objs,work,func,passdata)
-      !! sort an array of pointers by merge sort
+    recursive subroutine sort_objects(list,num,version,objs,work,func,is_changed,passdata)
+      !* sort an array of pointers by merge sort
+      !
+      !  It stops when `func` changed the list, since the pointers may point to deallocated data.
+      class(list_type),intent(in),target :: list !! list which has the data
+      integer,intent(in) :: num !! number of elements in the list before the sort
+      integer(int64),intent(in) :: version !! `list_version_` before the sort
       type(obj_pointer_type),intent(inout) :: objs(:)
       type(obj_pointer_type),intent(inout) :: work(:) !! work area, which needs a half size of `objs`
       procedure(list_sort_func) :: func
+      logical,intent(out) :: is_changed !! TRUE if `func` changed the list. `objs` is not sorted then
       class(*),intent(in),optional :: passdata
       integer :: half,left,right,i
+      logical :: is_swap
+      is_changed=.false.
       half=size(objs)/2
       if(half==0)return
-      call sort_objects(objs(:half),work,func,passdata)
-      call sort_objects(objs(half+1:),work,func,passdata)
+      call sort_objects(list,num,version,objs(:half),work,func,is_changed,passdata)
+      if(is_changed)return
+      call sort_objects(list,num,version,objs(half+1:),work,func,is_changed,passdata)
+      if(is_changed)return
+      is_swap=func(objs(half)%obj,objs(half+1)%obj,passdata)
+      is_changed=list%num/=num.or.list%list_version_/=version
       ! nothing to do if the two halves are already in the correct order
-      if(.not.func(objs(half)%obj,objs(half+1)%obj,passdata))return
+      if(is_changed.or..not.is_swap)return
       ! merge the left half, which is moved to `work`, and the right half
       do i=1,half
         work(i)%obj=>objs(i)%obj
@@ -842,7 +879,10 @@ module m_unlimited_polymorphic_linkedlist
       do i=1,size(objs)
         if(left>half)exit ! the rest of the right half is already in place
         if(right<=size(objs))then
-          if(func(work(left)%obj,objs(right)%obj,passdata))then
+          is_swap=func(work(left)%obj,objs(right)%obj,passdata)
+          is_changed=list%num/=num.or.list%list_version_/=version
+          if(is_changed)return
+          if(is_swap)then
             objs(i)%obj=>objs(right)%obj
             right=right+1
             cycle

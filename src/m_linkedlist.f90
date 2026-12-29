@@ -64,6 +64,12 @@ module m_linkedlist
         !! @note
         !! `b = a` copies all nodes. If `b` is allocatable, allocate it before the assignment.
         !! Do not use it in the finalizer of a node, since it can be a recursive call.
+        !!
+        !! @note
+        !! Do not change a list which is a dummy argument with the `value` attribute, since it shares the nodes
+        !! with the actual argument. Do not use a list in a `private` or `firstprivate` clause of OpenMP. Declare
+        !! it in a `block` or a procedure inside the parallel region, since gfortran 15.2 does not initialize a
+        !! `private` list.
         ! There is no finalizer. If a node has a list as its component, `append` copies only the pointers of
         ! the inner list, so that a finalizer would deallocate the inner nodes twice.
         integer(int64),private :: n_elements = 0
@@ -203,7 +209,10 @@ module m_linkedlist
     end subroutine
 
     subroutine list_t_append(self, node)
-        !! add a copy of `node` to the tail of the list
+        !! add a copy of `node` to the tail of the list.
+        !!
+        !! Do not give a function result which is `class(...),allocatable` directly to `node`, since gfortran 15.2
+        !! does not deallocate it. Declare the result as `type(...)`, or assign it to a variable first.
         class(list_t),intent(inout) :: self
         class(node_t),intent(in) :: node
         class(node_t),pointer :: node_copy, nxt

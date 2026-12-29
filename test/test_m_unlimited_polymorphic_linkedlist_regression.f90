@@ -36,6 +36,7 @@ module polymorphic_regression_types
   end type
   integer :: n_elements=0
   integer :: n_compared=0
+  type(list_type),pointer :: sorted_list=>null() !! list which is changed by the function for `sort`
 
   contains
     recursive subroutine show_inner_list(obj,passdata,fid)
@@ -113,6 +114,25 @@ module polymorphic_regression_types
       class(*),intent(in),optional :: passdata
       n_compared=n_compared+1
       is_larger_with_count=is_larger(one,two)
+    end function
+
+    logical function is_larger_with_append(one,two,passdata)
+      !! append an element to the list which is being sorted at the third comparison
+      class(*),intent(in) :: one,two
+      class(*),intent(in),optional :: passdata
+      is_larger_with_append=is_larger_with_count(one,two)
+      if(n_compared==3)call sorted_list%append(99)
+    end function
+
+    logical function is_larger_with_delete(one,two,passdata)
+      !! delete the head of the list which is being sorted at the third comparison
+      class(*),intent(in) :: one,two
+      class(*),intent(in),optional :: passdata
+      type(node_operator_type) :: node
+      is_larger_with_delete=is_larger_with_count(one,two)
+      if(n_compared/=3)return
+      call node%init(sorted_list)
+      call sorted_list%delete(node)
     end function
 
     logical function is_larger_tens(one,two,passdata)
@@ -195,6 +215,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
   call sort_strings()
   call sort_long_list()
   call sort_with_operator()
+  call sort_with_change_of_list()
   call show_contents()
   call show_with_additional_data()
   call move_from_deleted_element(.true.)
@@ -816,6 +837,24 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       if(value_of(node)/=1)call fail("sort: operator at the head")
       call list%delete(node)
       call check(list,[2,3],"sort: delete after sort")
+    end subroutine
+
+    subroutine sort_with_change_of_list()
+      !! the list must be kept if the function given to `sort` changes it
+      type(list_type),target :: list
+      call fill(list,[5,4,3,2,1])
+      sorted_list=>list
+      n_compared=0
+      call list%sort(is_larger_with_append)
+      if(n_compared/=3)call fail("sort: comparison after append")
+      call check(list,[99,5,4,3,2,1],"sort: append in the function")
+      n_compared=0
+      call list%sort(is_larger_with_delete)
+      if(n_compared/=3)call fail("sort: comparison after delete")
+      call check(list,[5,4,3,2,1],"sort: delete in the function")
+      call list%sort(is_larger)
+      call check(list,[1,2,3,4,5],"sort: after the list was changed")
+      sorted_list=>null()
     end subroutine
 
     subroutine sort_with_passdata()

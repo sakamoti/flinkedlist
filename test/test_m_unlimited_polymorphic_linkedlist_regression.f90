@@ -37,6 +37,10 @@ module polymorphic_regression_types
   integer :: n_elements=0
   integer :: n_compared=0
   type(list_type),pointer :: sorted_list=>null() !! list which is changed by the function for `sort`
+  type(list_type),pointer :: applied_list=>null() !! list which is changed by the procedure for `apply`
+  integer :: applied_values(3)=0 !! first values given to the procedure for `apply`
+  integer :: n_applied=0
+  logical :: is_multithread=.false. !! TRUE if the procedure for `apply` was called by several threads
 
   contains
     recursive subroutine show_inner_list(obj,passdata,fid)
@@ -135,6 +139,59 @@ module polymorphic_regression_types
       call sorted_list%delete(node)
     end function
 
+    recursive subroutine add_value(obj,passdata)
+      !! add `passdata` (or 1) to an integer. Append 0 to an inner list, and add the value to its elements
+      !$ use omp_lib,only:omp_get_num_threads
+      class(*),intent(inout) :: obj
+      class(*),intent(in),optional :: passdata
+      integer :: n,val
+      val=1
+      if(present(passdata))then
+        select type(passdata)
+        type is(integer)
+          val=passdata
+        end select
+      endif
+      select type(obj)
+      type is(integer)
+        !$omp atomic capture
+        n_applied=n_applied+1
+        n=n_applied
+        !$omp end atomic
+        if(n<=size(applied_values))applied_values(n)=obj
+        !$ if(omp_get_num_threads()>1)then
+        !$omp atomic write
+        !$ is_multithread=.true.
+        !$ endif
+        obj=obj+val
+      type is(character(len=*))
+        obj=repeat("x",len(obj))
+      class is(list_type)
+        call obj%append(0)
+        call obj%apply(add_value,passdata=passdata)
+      end select
+    end subroutine
+
+    subroutine add_value_with_append(obj,passdata)
+      !! append an element to the list at the second element
+      class(*),intent(inout) :: obj
+      class(*),intent(in),optional :: passdata
+      call add_value(obj,passdata)
+      if(n_applied==2)call applied_list%append(99)
+    end subroutine
+
+    subroutine add_value_with_delete(obj,passdata)
+      !! delete the tail of the list at the second element
+      class(*),intent(inout) :: obj
+      class(*),intent(in),optional :: passdata
+      type(node_operator_type) :: node
+      call add_value(obj,passdata)
+      if(n_applied/=2)return
+      call node%init(applied_list)
+      call node%tail()
+      call applied_list%delete(node)
+    end subroutine
+
     logical function is_larger_tens(one,two,passdata)
       !! compare numbers without their last digits
       class(*),intent(in) :: one,two
@@ -216,6 +273,10 @@ program test_m_unlimited_polymorphic_linkedlist_regression
   call sort_long_list()
   call sort_with_operator()
   call sort_with_change_of_list()
+  call apply_to_elements()
+  call apply_in_parallel()
+  call apply_to_inner_lists()
+  call apply_with_change_of_list()
   call show_contents()
   call show_with_additional_data()
   call move_from_deleted_element(.true.)
@@ -855,6 +916,102 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       call list%sort(is_larger)
       call check(list,[1,2,3,4,5],"sort: after the list was changed")
       sorted_list=>null()
+    end subroutine
+
+    subroutine apply_to_elements()
+      !! the elements are processed in the order from the head
+      type(list_type) :: list
+      class(*),pointer :: ptr
+      type(node_operator_type) :: node
+      n_applied=0
+      call list%apply(add_value)
+      if(n_applied/=0)call fail("apply: empty list")
+      call fill(list,[1,2,3])
+      call list%apply(add_value)
+      if(n_applied/=3.or.any(applied_values/=[1,2,3]))call fail("apply: order")
+      call check(list,[2,3,4],"apply: values")
+      call list%apply(add_value,passdata=10,parallel=.false.)
+      call check(list,[12,13,14],"apply: passdata")
+      call list%delall()
+      call list%append("abc")
+      call list%append("")
+      call list%apply(add_value)
+      call node%init(list)
+      call node%tail()
+      call node%get_ptr(ptr)
+      select type(ptr)
+      type is(character(len=*))
+        if(ptr/="xxx".or.len(ptr)/=3)call fail("apply: string")
+      class default
+        call fail("apply: type of a string")
+      end select
+    end subroutine
+
+    subroutine apply_in_parallel()
+      !! each element must be processed once. This runs in parallel only if it is compiled with OpenMP
+      !$ use omp_lib,only:omp_get_max_threads
+      type(list_type) :: list
+      integer :: i,k
+      integer,parameter :: sizes(4)=[0,1,20,5000]
+      is_multithread=.false.
+      do i=1,size(sizes)
+        call list%delall()
+        call fill(list,[(k,k=1,sizes(i))])
+        n_applied=0
+        call list%apply(add_value,parallel=.true.)
+        call list%apply(add_value,passdata=10000,parallel=.true.)
+        if(n_applied/=2*sizes(i))call fail("parallel apply: number of calls")
+        call check(list,[(k+10001,k=1,sizes(i))],"parallel apply")
+      end do
+      !$ if(omp_get_max_threads()>1.and..not.is_multithread)call fail("parallel apply: number of threads")
+    end subroutine
+
+    subroutine apply_to_inner_lists()
+      !! `apply` is called for inner lists in the procedure given to `apply`
+      integer,parameter :: n_inner=200
+      type(list_type),target :: list
+      type(list_type) :: inner
+      type(node_operator_type) :: node
+      class(*),pointer :: ptr
+      logical :: is_parallel
+      integer :: i,j
+      call fill(inner,[1,2,3])
+      do i=1,2
+        is_parallel=i==2
+        call list%delall()
+        do j=1,n_inner
+          call list%append(inner)
+        end do
+        call list%apply(add_value,passdata=5,parallel=is_parallel)
+        call node%init(list)
+        do j=1,n_inner
+          call node%get_ptr(ptr)
+          select type(ptr)
+          type is(list_type)
+            call check(ptr,[5,6,7,8],"apply: inner list")
+          class default
+            call fail("apply: type of an inner list")
+          end select
+          call node%next()
+        end do
+      end do
+      call check(inner,[1,2,3],"apply: original of the inner lists")
+    end subroutine
+
+    subroutine apply_with_change_of_list()
+      !! the list must be kept if the procedure given to `apply` changes it
+      type(list_type),target :: list
+      call fill(list,[1,2,3,4])
+      applied_list=>list
+      n_applied=0
+      call list%apply(add_value_with_append)
+      if(n_applied/=2)call fail("apply: calls after append")
+      call check(list,[99,2,3,3,4],"apply: append in the procedure")
+      n_applied=0
+      call list%apply(add_value_with_delete)
+      if(n_applied/=2)call fail("apply: calls after delete")
+      call check(list,[100,3,3,3],"apply: delete in the procedure")
+      applied_list=>null()
     end subroutine
 
     subroutine sort_with_passdata()

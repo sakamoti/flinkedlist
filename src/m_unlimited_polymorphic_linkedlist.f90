@@ -6,6 +6,7 @@ module m_unlimited_polymorphic_linkedlist
   public obj_show        ! the routine showing `class(*)` data
   !-- function interfaces
   public list_sort_func  ! function interface for sort inside a list
+  public list_apply_proc ! subroutine interface for a procedure applied to each element
   public obj_show_proc   ! function interface for print `class(*)` data object
 
   !-- reasons why `node_operator_type` points no element
@@ -37,7 +38,7 @@ module m_unlimited_polymorphic_linkedlist
   end type
 
   type,private :: obj_pointer_type
-    !! pointer to the data of an element, which is used to sort a list
+    !! pointer to the data of an element, which is used by `sort` and `apply`
     ! `node` can not be used for this, since its finalizer deallocates `obj`
     class(*),pointer :: obj=>null()
   end type
@@ -133,6 +134,8 @@ module m_unlimited_polymorphic_linkedlist
         !! show all elements (subroutine)
       procedure,non_overridable,public :: sort      => list_sort
         !! sort elements by using a user defined function (subroutine)
+      procedure,non_overridable,public :: apply     => list_apply
+        !! call a user defined procedure for each element, also in parallel (subroutine)
       procedure,non_overridable,public :: listarray => list_elem_pointer_array
         !! make an array of copies of the elements (function)
       procedure,non_overridable,public :: listarray_ptr => list_elem_pointer_array_ptr
@@ -153,6 +156,11 @@ module m_unlimited_polymorphic_linkedlist
       class(*),intent(in),optional :: passdata !! additional data for the comparison
       logical :: is_swap !! TRUE if `two` should be before `one`. FALSE if they are equal, to keep their order
     end function
+    subroutine list_apply_proc(obj,passdata)
+      !! procedure which `apply` calls for each element
+      class(*),intent(inout) :: obj !! element of a list. Its value can be changed, but its type can not
+      class(*),intent(in),optional :: passdata !! used if additional data is needed
+    end subroutine
     subroutine obj_show_proc(obj,passdata,fid)
       !! procedure to show a user defined type in `obj_show`
       class(*),intent(in) :: obj !! object to show (element of a list)
@@ -825,12 +833,8 @@ module m_unlimited_polymorphic_linkedlist
       if(self%num<=1)return
       num=self%num
       version=self%list_version_
-      allocate(objs(num),work(num/2))
-      inode=>self%head
-      do i=1,size(objs)
-        objs(i)%obj=>inode%obj
-        inode=>inode%nxt
-      enddo
+      call list_get_objects(self,objs)
+      allocate(work(num/2))
       call sort_objects(self,num,version,objs,work,func,is_changed,passdata)
       if(is_changed)then
         ! the elements still have their own data here, so that the list can be used as it is
@@ -891,6 +895,68 @@ module m_unlimited_polymorphic_linkedlist
         objs(i)%obj=>work(left)%obj
         left=left+1
       enddo
+    end subroutine
+    !--------------------------------
+    subroutine list_get_objects(self,objs)
+      !! make an array of pointers to the data of all elements, in the order from the head
+      class(list_type),intent(in) :: self
+      type(obj_pointer_type),allocatable,intent(out) :: objs(:)
+      type(node),pointer :: inode
+      integer :: i
+      allocate(objs(self%num))
+      inode=>self%head
+      do i=1,size(objs)
+        objs(i)%obj=>inode%obj
+        inode=>inode%nxt
+      enddo
+    end subroutine
+    !--------------------------------
+    recursive subroutine list_apply(self,applyproc,passdata,parallel)
+      !! call `applyproc` for each element of the list
+      !!
+      !! The elements are processed in the order from the head. If `parallel` is TRUE, they are processed by the
+      !! threads of OpenMP in any order. This library must be compiled with OpenMP (`-fopenmp`) for that.
+      !! Otherwise `parallel` has no effect.
+      !!
+      !! `applyproc` must not append elements to this list or delete them. If it does, an error is shown and the
+      !! rest of the elements are not processed. This can not be detected safely if `parallel` is TRUE.
+      !!
+      !! If `parallel` is TRUE, `applyproc` is called by several threads at the same time. Use `critical` or
+      !! `atomic` of OpenMP in it to change a variable other than `obj` and local variables.
+      class(list_type),intent(inout),target :: self
+      procedure(list_apply_proc) :: applyproc !! procedure which has the `list_apply_proc` interface
+      class(*),intent(in),optional :: passdata !! additional data given to `applyproc`
+      logical,intent(in),optional :: parallel !! TRUE to use OpenMP. The default is FALSE
+      type(obj_pointer_type),allocatable :: objs(:)
+      integer(int64) :: version
+      integer :: num,chunk,i
+      logical :: is_parallel
+      is_parallel=.false.
+      if(present(parallel))is_parallel=parallel
+      num=self%num
+      version=self%list_version_
+      ! threads can not share the work by following the links, so that an array is used
+      call list_get_objects(self,objs)
+      if(is_parallel)then
+        ! The time for each element may differ, so that a thread takes the next elements when it is free.
+        ! It takes several elements at once from a long list, since taking them one by one is slow.
+        chunk=max(1,num/1000)
+        !$omp parallel do schedule(dynamic,chunk)
+        do i=1,num
+          call applyproc(objs(i)%obj,passdata)
+        enddo
+        !$omp end parallel do
+      else
+        do i=1,num
+          call applyproc(objs(i)%obj,passdata)
+          ! the rest of `objs` may point to deallocated data
+          if(self%num/=num.or.self%list_version_/=version)exit
+        enddo
+      endif
+      if(self%num/=num.or.self%list_version_/=version)then
+        write(error_unit,'("ERROR: the list was changed by the procedure given to `apply`")')
+        write(error_unit,'("ERROR: fail to apply the procedure to all elements")')
+      endif
     end subroutine
     !--------------------------------
     function list_elem_pointer_array_ptr(self)result(res)

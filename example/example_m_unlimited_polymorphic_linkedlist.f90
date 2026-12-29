@@ -16,6 +16,7 @@ program check
   call list%delall()
   call convert_sametype_list2array()
   call example_sort()
+  call example_apply()
   !---
   contains
     subroutine user_show_proc(obj,passdata,fid)
@@ -219,4 +220,30 @@ program check
         end if
       end select
     end function
+
+    subroutine example_apply()
+      type(list_type) :: list
+      integer :: i
+      do i=1,5
+        call list%append(real(i,kind=real64))
+      end do
+      print *,"!=== apply procedure usage example"
+      call list%apply(multiply,passdata=10.0_real64) ! from the head to the tail
+      call list%showall()
+      call list%apply(multiply,passdata=0.5_real64,parallel=.true.) ! in parallel, if compiled with `-fopenmp`
+      call list%showall()
+      print *,"!=== END: apply procedure usage example"
+    end subroutine
+
+    subroutine multiply(obj,passdata)
+      class(*),intent(inout) :: obj
+      class(*),intent(in),optional :: passdata
+      select type(obj)
+      type is (real(kind=real64))
+        select type(passdata)
+        type is (real(kind=real64))
+          obj=obj*passdata
+        end select
+      end select
+    end subroutine
 end program check

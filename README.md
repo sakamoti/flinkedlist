@@ -24,7 +24,7 @@ Both modules can hold elements of different types in one list.
 | Preparation | nothing | define types which extend `node_t` |
 | Use of a value | `select type` for each type | `select type` for each type, or only for your base type to call its type-bound procedures |
 | `append` adds to | the head, or next to a specified element (`addloc`) | the tail |
-| Useful operations | sort, show all elements, convert to an array | pop from both ends, insert and remove by index, join two lists |
+| Useful operations | sort, apply a procedure to all elements (also in parallel), show all elements, convert to an array | pop from both ends, insert and remove by index, join two lists |
 | Iteration | any number of positions at the same time | one position for each list |
 | Deallocation | automatic | call `clear` |
 
@@ -127,6 +127,55 @@ program example_linkedlist
 end program
 ```
 
+### Apply a procedure to all elements
+`apply` of `m_unlimited_polymorphic_linkedlist` calls your procedure for each element. With `parallel=.true.`, the elements are processed in parallel by OpenMP.
+```fortran
+module my_procedure
+  implicit none
+  type :: vector_t
+    real,allocatable :: x(:)
+    real :: norm = 0.0
+  end type
+contains
+  subroutine calc_norm(obj, passdata)
+    class(*),intent(inout) :: obj
+    class(*),intent(in),optional :: passdata ! data given to `passdata` of `apply`
+    select type(obj)
+    type is(vector_t)
+      obj%norm = norm2(obj%x)
+    end select
+  end subroutine
+end module
+
+program example_apply
+  use m_unlimited_polymorphic_linkedlist
+  use my_procedure
+  implicit none
+  type(list_type) :: list
+  type(node_operator_type) :: node
+  type(vector_t) :: vector
+  class(*),pointer :: ptr
+  integer :: i
+  do i=1,100
+    vector%x = [real(i), real(i)]
+    call list%append(vector)
+  end do
+  call list%apply(calc_norm, parallel=.true.)
+  call node%init(list)
+  call node%get_ptr(ptr)
+  select type(ptr)
+  type is(vector_t)
+    print *,"norm of the last vector:",ptr%norm
+  end select
+end program
+```
+Compile your program and this library with OpenMP. Otherwise `parallel` has no effect, and the elements are processed one by one.
+```bash
+fpm run --profile release --flag "-fopenmp"
+```
+The number of threads can be set by the environment variable `OMP_NUM_THREADS`. This is useful if each element needs much calculation. It is not for very light work such as an addition, since following the links takes most of the time.
+
+### More examples
 Please check these codes for more examples.
 - Usage of `m_unlimited_polymorphic_linkedlist.f90`
   - `example/example_m_unlimited_polymorphic_linkedlist.f90`
@@ -164,6 +213,8 @@ Please check these codes for more examples.
   - Elements are deallocated automatically.
   - Do not call `delall`, or `init` and `head` of an operator, in the finalizer of an element. They can be recursive calls, like an assignment.
   - The function given to `sort` must decide the order of any two elements, since not all pairs are compared. If a list has data of several types, decide also the order between the types, for example numbers before strings. If the function returns `.false.` for such pairs, the numbers may not be sorted, either. The function must not append elements to the list or delete them. If it does, an error is shown and the list is not sorted.
+  - The procedure given to `apply` must not append elements to the list or delete them. If it does, an error is shown and the rest of the elements are not processed. With `parallel=.true.`, the program may crash instead.
+  - With `parallel=.true.`, the procedure given to `apply` is called by several threads at the same time, and the order of the elements is not fixed. Change only `obj` and local variables in it, or use `critical` or `atomic` of OpenMP. A local variable with the `save` attribute or an initial value (`integer :: i = 0`) is shared by all threads.
   - If a type has a `list_type` component or extends `list_type`, do not assign it (`b = a`) while the list of `b` has elements. With gfortran 15.2, the elements of `b` are deallocated twice. Call `delall` for the list of `b` first (`call b%list%delall()`), or assign each component (`b%list = a%list`). For an extended type, assign the parent (`b%list_type = a%list_type`) and the other components.
   - With gfortran 15.2, do not use an array of lists in functions such as `cshift`, `reshape`, `pack` and `spread`, and do not put variables of a type which has a list as its component in an array constructor (`[x, y]`). The elements of the original lists are deallocated. Use `do`, or a vector subscript such as `b = a([2,1])`.
   - With gfortran 15.2, do not return a type which has a list as its component, or an allocatable array of lists, from a function. The elements are deallocated twice. Use an argument of a subroutine instead. A function can return a single `list_type`, but assign the result to a variable first (`b = f()`). If the function is called in an expression or an array constructor (such as `[f(), f()]`), the elements of the result are not deallocated.

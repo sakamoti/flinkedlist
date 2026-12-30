@@ -73,7 +73,7 @@ The following arguments are outputs.
 
 `next` at the tail is different. An operator stays at the tail, but `node_list_t` has no current node after that. `prev` at the head differs in the same way. A loop such as `do i=1,list%size()` works with both lists.
 
-If you used the modules `m_unlimited_polymorphic_linkedlist` and `m_linkedlist`, see [Old names](#old-names).
+If you used version 1, see [Changes in version 2](#changes-in-version-2).
 
 ## Build
 This repository is built using [fpm](https://fpm.fortran-lang.org/).
@@ -96,9 +96,9 @@ fpm run --example "*"
 To use `flinkedlist` within your fpm project, add the following to your `fpm.toml` file:
 ```toml
 [dependencies]
-flinkedlist = {git = "https://github.com/sakamoti/flinkedlist.git", tag = "v1.1.0"}
+flinkedlist = {git = "https://github.com/sakamoti/flinkedlist.git", tag = "v2.0.0"}
 ```
-Without `tag`, the newest code of the `main` branch is used. The [deprecated names](#old-names) will be removed there in version 2.0, so specify the tag if your program uses them.
+Without `tag`, the newest code of the `main` branch is used. If your program uses the [names of version 1](#changes-in-version-2), specify `tag = "v1.1.0"`.
 
 ## DOCUMENT (API)
 (Not yet fully prepared)
@@ -407,8 +407,10 @@ Please check these codes for more examples.
     - Call `init` of `any_iterator_t` again after its list is deallocated, even if the list is allocated again.
     - `any_list_t` and a type which extends it can be an element of another list, but `node_list_t` and a user defined type which has a list as its component can not.
 
-## Old names
-The following names are deprecated. They still work as before, and will be removed in version 2.0.
+## Changes in version 2
+The old names of version 1 were removed. The operations are the same. A program which uses an old name can not be compiled, so that no old name is left unnoticed.
+
+Version 1.1 has both the old names and the new names. If your program is large, use `tag = "v1.1.0"` first, and change the names little by little.
 
 ### Modules and types
 | Module `m_unlimited_polymorphic_linkedlist` | Module `flinkedlist` |
@@ -416,7 +418,7 @@ The following names are deprecated. They still work as before, and will be remov
 | `list_type` | `any_list_t` |
 | `node_operator_type` | `any_iterator_t` |
 | `list_comp_func`, `list_pred_func`, `list_apply_proc` | `any_comp_func`, `any_pred_func`, `any_apply_proc` |
-| `list_sort_func` | none. Use `any_comp_func`, which has the opposite meaning (see below) |
+| `list_sort_func` | `any_comp_func`, which has the opposite meaning (see below) |
 | `obj_show`, `obj_show_proc` | `any_show`, `any_show_proc` |
 
 | Module `m_linkedlist` | Module `flinkedlist` |
@@ -424,14 +426,10 @@ The following names are deprecated. They still work as before, and will be remov
 | `list_t` | `node_list_t` |
 | `node_t`, `node_comp_func`, `node_pred_func`, `node_apply_proc` | the same names |
 
-- The names above which have changed can not be used with `flinkedlist`. Change the `use` statement first. The compiler then shows the old names which are left in your program.
-- An old name and its new name are the same type, so that you can change your program little by little. A list can be passed between procedures which use the old names and the new names.
-- If your type extends a list, its parent component has the name which you wrote in `extends`. If you change it to `extends(any_list_t)`, change also `x%list_type` to `x%any_list_t`.
+If your type extends a list, the name of its parent component also changes, such as `x%list_type` to `x%any_list_t`.
 
 ### Procedures
-These old names can be used with both the old modules and `flinkedlist`.
-
-| `any_list_t` (`list_type`) | New name |
+| `any_list_t` | New name |
 |---|---|
 | `list%append(x)` | `list%push_front(x)` |
 | `list%append(x, addloc=node)` | `list%insert_after(node, x)` |
@@ -440,7 +438,7 @@ These old names can be used with both the old modules and `flinkedlist`.
 | `list%delall()` | `list%clear()` |
 | `list%sort(func)`, `list%sort(func, data)` | `list%sort(comp=is_less)`, `list%sort(comp=is_less, passdata=data)` |
 
-| `node_list_t` (`list_t`) | New name |
+| `node_list_t` | New name |
 |---|---|
 | `list%append(x)` | `list%push_back(x)` |
 | `list%entries()` (64-bit integer) | `list%size()` (default integer) |
@@ -452,7 +450,8 @@ These old names can be used with both the old modules and `flinkedlist`.
 | `list%get_current_nodeclass(x)` | `list%get_ptr(x)` for a pointer, `list%get_alloc(x)` for an allocatable variable |
 | `list%get_nodeclass(index, x)` | `list%get_ptr(index, x)` for a pointer, `list%get_alloc(index, x)` for an allocatable variable |
 
-- `append` adds an element to the head of `any_list_t`, but to the tail of `node_list_t`.
-- `func` and `comp` of `sort` have the opposite meanings. `func(one, two)` is `.true.` if the two elements must be swapped, and `comp(one, two)` is `.true.` if they are in the correct order. Exchange `one` and `two` in your function (such as `one > two` to `one < two`), and give it with `comp=`. A function without `comp=` is still used as `func`.
+- The names of the source files did not change. If you compile them without fpm, `src/flinkedlist.f90` is also necessary, as the last one.
+- `append` added an element to the head of `any_list_t`, but to the tail of `node_list_t`.
+- `func` and `comp` of `sort` have the opposite meanings. `func(one, two)` was `.true.` if the two elements must be swapped, and `comp(one, two)` is `.true.` if they are in the correct order. Exchange `one` and `two` in your function (such as `one > two` to `one < two`), and give it with `comp=`.
 - `showall` shows each element with its index, which is 1 for the head. In version 1.0, the numbers were in the opposite order.
 - If your type extends a list, its own components and procedures can not have the new names, such as `size`.

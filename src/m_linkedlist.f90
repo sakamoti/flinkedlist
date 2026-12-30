@@ -78,6 +78,47 @@ module m_linkedlist
         !! with the actual argument. Do not use a list in a `private` or `firstprivate` clause of OpenMP. Declare
         !! it in a `block` or a procedure inside the parallel region, since gfortran 15.2 does not initialize a
         !! `private` list.
+        !! @endnote
+        !!
+        !! #### Tree
+        !! A node of a tree has the list of its children as a component. The library can not see the component, so that
+        !! `push_back` does not copy the children. Add a node which has no child, and move the children to it by `splice`.
+        !! Clear the lists from the children to the root, since `clear` of the root does not deallocate the lists in its nodes.
+        !! ```fortran
+        !! type,extends(node_t) :: tree_t
+        !!   character(len=:),allocatable :: name
+        !!   type(list_t) :: children ! list of `tree_t`
+        !! end type
+        !!
+        !! subroutine add_branch(parent, branch)
+        !!   type(tree_t),intent(inout) :: parent, branch
+        !!   type(tree_t) :: new
+        !!   class(node_t),pointer :: ptr
+        !!   new%name = branch%name ! copy all components except for `children`
+        !!   call parent%children%push_back(new)
+        !!   call parent%children%get_ptr(parent%children%size(), ptr)
+        !!   select type(ptr)
+        !!   type is(tree_t)
+        !!     call ptr%children%splice(branch%children) ! `branch` has no child after this
+        !!   end select
+        !! end subroutine
+        !!
+        !! recursive subroutine clear_tree(tree)
+        !!   type(tree_t),intent(inout) :: tree
+        !!   class(node_t),pointer :: ptr
+        !!   integer :: i
+        !!   call tree%children%head()
+        !!   do i=1,tree%children%size()
+        !!     call tree%children%get_ptr(ptr)
+        !!     select type(ptr)
+        !!     type is(tree_t)
+        !!       call clear_tree(ptr)
+        !!     end select
+        !!     call tree%children%next()
+        !!   end do
+        !!   call tree%children%clear()
+        !! end subroutine
+        !! ```
         ! There is no finalizer. If a node has a list as its component, `push_back` copies only the pointers of
         ! the inner list, so that a finalizer would deallocate the inner nodes twice.
         integer(int64),private :: n_elements = 0

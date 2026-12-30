@@ -4,11 +4,11 @@
 
 - flinkedlist is a pure Fortran library providing simple linked lists.
 - flinkedlist has two different types of linked lists. You can choose one of them.
-  - `m_unlimited_polymorphic_linkedlist.f90`
-    - this module define the linked list with node `class(*)`.
-  - `m_linkedlist.f90`
-    - this module define the linked list with node `type,abstract :: node_t`.
-    - user must define your own extends type of `node_t`.
+    - `m_unlimited_polymorphic_linkedlist.f90`
+        - this module define the linked list with node `class(*)`.
+    - `m_linkedlist.f90`
+        - this module define the linked list with node `type,abstract :: node_t`.
+        - user must define your own extends type of `node_t`.
 
 ## Which module to use
 The two modules differ in where the links to the neighboring elements are stored.
@@ -294,54 +294,113 @@ fpm run --profile release --flag "-fopenmp"
 ```
 The number of threads can be set by the environment variable `OMP_NUM_THREADS`. This is useful if each element needs much calculation. It is not for very light work such as an addition, since following the links takes most of the time.
 
+### Tree
+A type which extends `list_type` can be a node of a tree. Its children are the elements of the list. `push_back` adds a branch together with all its children, and an assignment copies the whole tree.
+```fortran
+module my_tree
+  use m_unlimited_polymorphic_linkedlist
+  implicit none
+  type,extends(list_type) :: tree_t
+    character(len=:),allocatable :: name
+  end type
+contains
+  recursive subroutine show_tree(tree, depth)
+    type(tree_t),intent(in),target :: tree
+    integer,intent(in) :: depth
+    type(node_operator_type) :: node
+    class(*),pointer :: ptr
+    integer :: i
+    print '(a)',repeat("  ",depth)//tree%name
+    call node%init(tree)
+    do i=1,tree%size()
+      call node%get_ptr(ptr)
+      select type(ptr)
+      type is(tree_t)
+        call show_tree(ptr, depth+1)
+      end select
+      call node%next()
+    end do
+  end subroutine
+end module
+
+program example_tree
+  use my_tree
+  implicit none
+  type(tree_t) :: root, branch, copied
+  root%name = "root"
+  branch%name = "branch"
+  call branch%push_back(tree_t(name="leaf 1"))
+  call branch%push_back(tree_t(name="leaf 2"))
+  call root%push_back(branch) ! the leaves are also copied
+  call root%push_back(tree_t(name="leaf 3"))
+  copied = root               ! the whole tree is copied
+  call root%clear()           ! `copied` does not change
+  call show_tree(copied, 0)
+end program
+```
+The output is as follows.
+```
+root
+  branch
+    leaf 1
+    leaf 2
+  leaf 3
+```
+If the variable on the left side of an assignment already has children, call `clear` for it first (see [NOTES](#notes)).
+
+With `m_linkedlist`, `push_back` does not copy the children. Use `splice` to move them, as in the documentation of [`list_t`](https://sakamoti.github.io/flinkedlist/type/list_t.html).
+
 ### More examples
 Please check these codes for more examples.
 - Usage of `m_unlimited_polymorphic_linkedlist.f90`
-  - `example/example_m_unlimited_polymorphic_linkedlist.f90`
+    - `example/example_m_unlimited_polymorphic_linkedlist.f90`
+    - `example/example_tree.f90`: a tree
 - Usage of `m_linkedlist.f90`
-  - `example/example_m_linkedlist.f90`
-  - `example/m_linkedlist_node_definitioin.f90`
+    - `example/example_m_linkedlist.f90`
+    - `example/m_linkedlist_node_definitioin.f90`
 
 ## NOTES
+<!-- Indent inner items by 4 spaces in this file. ford shows this file, and it ignores 2 spaces. -->
+
 - Both modules
-  - `b = a` copies all elements. If `b` is allocatable, allocate it with the shape of `a` before the assignment.
-  - Do not assign overlapping parts of an array of lists, such as `a = a(2:1:-1)`. Copy them to another array first. `a = a(1)` is available. An assignment of a list to itself does nothing.
-  - If a list is an allocatable component of a derived type, an assignment of the derived type does not copy the elements with gfortran 15.2. Both variables share them, and they are deallocated twice. Allocate the component and assign it directly (`b%list = a%list`). An assignment to a `class(list_t),allocatable` variable has the same problem.
-  - The elements are also shared, and deallocated twice, if a list is copied in one of the following ways. Declare the copy as `type(list_t)` or `type(list_type)`, and use `b = a`.
-    - an assignment to a `class(*),allocatable` variable
-    - `allocate(b, source=a)`
-    - a structure constructor of a type which has a list as its component (`your_type(list=a)`)
-    - a dummy argument which has the `value` attribute. Use `intent(in)`, and `b = a` in the procedure if you need a copy.
-    - a `firstprivate` clause of OpenMP (see below)
-  - Do not assign a list in the finalizer of an element. It can be a recursive call of the assignment.
-  - A type whose finalizer deallocates its pointer component can not be an element. The elements are copied by `allocate(..., source=)`, which does not call the assignment defined for the type, so that the pointer is deallocated twice. Use an allocatable component instead.
-  - If a type has a component of its own type (such as a tree), declare it as `class(your_type),allocatable`. With gfortran 15.2, the inner values of `type(your_type),allocatable` are not copied but shared, and deallocated twice. (If the component is an array, gfortran 15.2 does not deallocate the inner values of a local variable of the type, even without this library.)
-  - With gfortran 15.2, the program crashes if an element has an empty string in a `class(*),allocatable` component. Use a `character(:),allocatable` component for strings. An empty string itself can be an element.
-  - With gfortran 15.2, do not give the result of a function directly to `push_back` and other procedures which add an element, if the result is `class(...),allocatable`. The result is not deallocated. Declare it as `type(your_type)`, or assign it to a variable first (`x = f()`).
-  - Do not use a list in a `private` or `firstprivate` clause of OpenMP. With gfortran 15.2, a `private` list is not initialized, so that the program may crash, and a `firstprivate` list shares the elements with the original list. Declare a list for each thread in a `block` inside the parallel region, or in a procedure which is called there.
-  - Elements taken by `pop_front` or `pop_back` must be deallocated by the caller (`deallocate(ptr)`).
-  - `b = a` copies all elements. If `a` is not used any more, use `call b%clear()` and `call b%splice(a)` to move them without copying.
-  - The function given to `sort` must decide the order of any two elements, since not all pairs are compared. If a list has data of several types, decide also the order between the types, for example numbers before strings. If the function returns `.false.` for such pairs, the numbers may not be sorted, either. The function must not add elements to the list or delete them. If it does, an error is shown and the list is not sorted.
-  - The function given to `remove_if` must not add elements to the list, delete them or sort the list. If it does, an error is shown and `remove_if` deletes no element.
-  - The procedure given to `apply` must not add elements to the list or delete them. If it does, an error is shown and the rest of the elements are not processed. With `parallel=.true.`, the program may crash instead.
-  - With `parallel=.true.`, the procedure given to `apply` is called by several threads at the same time, and the order of the elements is not fixed. Change only the element (`obj`) and local variables in it, or use `critical` or `atomic` of OpenMP. A local variable with the `save` attribute or an initial value (`integer :: i = 0`) is shared by all threads.
+    - `b = a` copies all elements. If `b` is allocatable, allocate it with the shape of `a` before the assignment.
+    - Do not assign overlapping parts of an array of lists, such as `a = a(2:1:-1)`. Copy them to another array first. `a = a(1)` is available. An assignment of a list to itself does nothing.
+    - If a list is an allocatable component of a derived type, an assignment of the derived type does not copy the elements with gfortran 15.2. Both variables share them, and they are deallocated twice. Allocate the component and assign it directly (`b%list = a%list`). An assignment to a `class(list_t),allocatable` variable has the same problem.
+    - The elements are also shared, and deallocated twice, if a list is copied in one of the following ways. Declare the copy as `type(list_t)` or `type(list_type)`, and use `b = a`.
+        - an assignment to a `class(*),allocatable` variable
+        - `allocate(b, source=a)`
+        - a structure constructor of a type which has a list as its component (`your_type(list=a)`)
+        - a dummy argument which has the `value` attribute. Use `intent(in)`, and `b = a` in the procedure if you need a copy.
+        - a `firstprivate` clause of OpenMP (see below)
+    - Do not assign a list in the finalizer of an element. It can be a recursive call of the assignment.
+    - A type whose finalizer deallocates its pointer component can not be an element. The elements are copied by `allocate(..., source=)`, which does not call the assignment defined for the type, so that the pointer is deallocated twice. Use an allocatable component instead.
+    - If a type has a component of its own type (such as a tree), declare it as `class(your_type),allocatable`. With gfortran 15.2, the inner values of `type(your_type),allocatable` are not copied but shared, and deallocated twice. (If the component is an array, gfortran 15.2 does not deallocate the inner values of a local variable of the type, even without this library.)
+    - With gfortran 15.2, the program crashes if an element has an empty string in a `class(*),allocatable` component. Use a `character(:),allocatable` component for strings. An empty string itself can be an element.
+    - With gfortran 15.2, do not give the result of a function directly to `push_back` and other procedures which add an element, if the result is `class(...),allocatable`. The result is not deallocated. Declare it as `type(your_type)`, or assign it to a variable first (`x = f()`).
+    - Do not use a list in a `private` or `firstprivate` clause of OpenMP. With gfortran 15.2, a `private` list is not initialized, so that the program may crash, and a `firstprivate` list shares the elements with the original list. Declare a list for each thread in a `block` inside the parallel region, or in a procedure which is called there.
+    - Elements taken by `pop_front` or `pop_back` must be deallocated by the caller (`deallocate(ptr)`).
+    - `b = a` copies all elements. If `a` is not used any more, use `call b%clear()` and `call b%splice(a)` to move them without copying.
+    - The function given to `sort` must decide the order of any two elements, since not all pairs are compared. If a list has data of several types, decide also the order between the types, for example numbers before strings. If the function returns `.false.` for such pairs, the numbers may not be sorted, either. The function must not add elements to the list or delete them. If it does, an error is shown and the list is not sorted.
+    - The function given to `remove_if` must not add elements to the list, delete them or sort the list. If it does, an error is shown and `remove_if` deletes no element.
+    - The procedure given to `apply` must not add elements to the list or delete them. If it does, an error is shown and the rest of the elements are not processed. With `parallel=.true.`, the program may crash instead.
+    - With `parallel=.true.`, the procedure given to `apply` is called by several threads at the same time, and the order of the elements is not fixed. Change only the element (`obj`) and local variables in it, or use `critical` or `atomic` of OpenMP. A local variable with the `save` attribute or an initial value (`integer :: i = 0`) is shared by all threads.
 - `m_linkedlist.f90`
-  - Nodes are not deallocated automatically. Call `clear` before a list goes out of scope.
-  - Do not pass a list which has nodes to an `intent(out)` argument, since the nodes can not be deallocated any more. Use `intent(inout)` and call `clear` first.
-  - Do not pass a node in a list to an `intent(out)` argument, since the list is cut there. Use `intent(inout)`, or make the new value in another variable and assign it to the node (`node = new_value`).
-  - Do not return a list from a function, since nodes of the function result can not be deallocated. Use an argument of a subroutine instead.
-  - If a node has a list as its component, the following operations do not copy the elements of the inner list, and both nodes share them: `push_back`, `push_front`, `insert`, `b = a` and `get_alloc`. Add the node while its inner list is empty, get a pointer to it by `get_ptr`, and then add elements to the inner list. Do not copy a list which has such nodes.
-  - gfortran 15.2 can not compile an assignment of nodes in `where` and `forall`. Use `merge`, `do` or `do concurrent` instead.
+    - Nodes are not deallocated automatically. Call `clear` before a list goes out of scope.
+    - Do not pass a list which has nodes to an `intent(out)` argument, since the nodes can not be deallocated any more. Use `intent(inout)` and call `clear` first.
+    - Do not pass a node in a list to an `intent(out)` argument, since the list is cut there. Use `intent(inout)`, or make the new value in another variable and assign it to the node (`node = new_value`).
+    - Do not return a list from a function, since nodes of the function result can not be deallocated. Use an argument of a subroutine instead.
+    - If a node has a list as its component, the following operations do not copy the elements of the inner list, and both nodes share them: `push_back`, `push_front`, `insert`, `b = a` and `get_alloc`. Add the node while its inner list is empty, get a pointer to it by `get_ptr`, and then add elements to the inner list. Do not copy a list which has such nodes.
+    - gfortran 15.2 can not compile an assignment of nodes in `where` and `forall`. Use `merge`, `do` or `do concurrent` instead.
 - `m_unlimited_polymorphic_linkedlist.f90`
-  - Elements are deallocated automatically.
-  - Do not call `clear`, or `init` and `head` of an operator, in the finalizer of an element. They can be recursive calls, like an assignment.
-  - If a type has a `list_type` component or extends `list_type`, do not assign it (`b = a`) while the list of `b` has elements. With gfortran 15.2, the elements of `b` are deallocated twice. Call `clear` for the list of `b` first (`call b%list%clear()`), or assign each component (`b%list = a%list`). For an extended type, assign the parent (`b%list_type = a%list_type`) and the other components.
-  - With gfortran 15.2, do not use an array of lists in functions such as `cshift`, `reshape`, `pack` and `spread`, and do not put variables of a type which has a list as its component in an array constructor (`[x, y]`). The elements of the original lists are deallocated. Use `do`, or a vector subscript such as `b = a([2,1])`.
-  - With gfortran 15.2, do not return a type which has a list as its component, or an allocatable array of lists, from a function. The elements are deallocated twice. Use an argument of a subroutine instead. A function can return a single `list_type`, but assign the result to a variable first (`b = f()`). If the function is called in an expression or an array constructor (such as `[f(), f()]`), the elements of the result are not deallocated.
-  - `listarray` returns copies of the elements. Use `listarray_ptr` to change or delete the elements in the list.
-  - If elements are lists or empty strings, do not assign the result of `listarray` to another variable (`array2 = array1`). Inner lists would be deallocated twice, and the program crashes at an empty string with gfortran 15.2. Call `listarray` again instead.
-  - Call `init` of `node_operator_type` again after its list is deallocated, even if the list is allocated again.
-  - `list_type` can be an element of another list, but `list_t` of `m_linkedlist` and a user defined type which has a list as its component can not.
+    - Elements are deallocated automatically.
+    - Do not call `clear`, or `init` and `head` of an operator, in the finalizer of an element. They can be recursive calls, like an assignment.
+    - If a type has a `list_type` component or extends `list_type`, do not assign it (`b = a`) while the list of `b` has elements. With gfortran 15.2, the elements of `b` are deallocated twice. Call `clear` for the list of `b` first (`call b%list%clear()`), or assign each component (`b%list = a%list`). For an extended type, assign the parent (`b%list_type = a%list_type`) and the other components.
+    - With gfortran 15.2, do not use an array of lists in functions such as `cshift`, `reshape`, `pack` and `spread`, and do not put variables of a type which has a list as its component in an array constructor (`[x, y]`). The elements of the original lists are deallocated. Use `do`, or a vector subscript such as `b = a([2,1])`.
+    - With gfortran 15.2, do not return a type which has a list as its component, or an allocatable array of lists, from a function. The elements are deallocated twice. Use an argument of a subroutine instead. A function can return a single `list_type`, but assign the result to a variable first (`b = f()`). If the function is called in an expression or an array constructor (such as `[f(), f()]`), the elements of the result are not deallocated.
+    - `listarray` returns copies of the elements. Use `listarray_ptr` to change or delete the elements in the list.
+    - If elements are lists or empty strings, do not assign the result of `listarray` to another variable (`array2 = array1`). Inner lists would be deallocated twice, and the program crashes at an empty string with gfortran 15.2. Call `listarray` again instead.
+    - Call `init` of `node_operator_type` again after its list is deallocated, even if the list is allocated again.
+    - `list_type` and a type which extends it can be an element of another list, but `list_t` of `m_linkedlist` and a user defined type which has a list as its component can not.
 
 ## Old names
 The names of version 1.0 are deprecated. They still work as before, and will be removed in version 2.0.

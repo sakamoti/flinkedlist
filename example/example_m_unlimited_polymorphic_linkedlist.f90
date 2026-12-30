@@ -1,5 +1,5 @@
 program check
-  use m_unlimited_polymorphic_linkedlist
+  use flinkedlist
   use iso_fortran_env
   implicit none
   type user_type
@@ -7,7 +7,7 @@ program check
     real(kind=real32) :: x =1.6
   end type
   type(user_type) :: ud
-  type(list_type) :: list
+  type(any_list_t) :: list
   !--- test routines
   call add_and_show(list)
   call copy_list(list)
@@ -31,11 +31,11 @@ program check
     end subroutine
 
     subroutine transform_list2array(list)
-      class(list_type) :: list
-      type(node_operator_type),allocatable :: nodearray(:)
+      class(any_list_t) :: list
+      type(any_iterator_t),allocatable :: nodearray(:)
       class(*),pointer :: val_ptr
       integer :: i
-      print*,"!===   list to node_operator_array (Head:1 ~ tail:10)"
+      print*,"!===   list to an array of any_iterator_t (Head:1 ~ tail:10)"
       nodearray = list%listarray()
       do i=1,size(nodearray)
         write(output_unit,'(3x,i3)',advance='no') i
@@ -45,7 +45,7 @@ program check
     end subroutine
 
     subroutine add_and_show(list)
-      class(list_type) :: list
+      class(any_list_t) :: list
       !... add data to the head of the list ...
       call list%push_front(1_int32) !add element(int32) to the *samplelist*
       call list%push_front(32.0_real32)    !add element(real64) to the *samplelist*
@@ -65,20 +65,20 @@ program check
     end subroutine
 
     subroutine copy_list(list)
-      class(list_type) :: list
-      type(list_type) :: list_copy
-      type(node_operator_type) :: node
+      class(any_list_t) :: list
+      type(any_list_t) :: list_copy
+      type(any_iterator_t) :: node
       !... copy the list to list_copy
       select type(list)
-      class is (list_type)
+      class is (any_list_t)
         list_copy = list
       end select
       print *,"!--- copy_list --"
       print *,"Original list element number=", list%size()
       print *,"Copied list element number=", list_copy%size()
       !call list_copy%showall()
-      !... initialize node_operator_type
-      call node%init(list_copy)  ! associate list and node_operator_type
+      !... initialize any_iterator_t
+      call node%init(list_copy)  ! associate list and any_iterator_t
       !delete last 3 elements
       !-
       call node%tail() !move pointer to tail
@@ -102,8 +102,8 @@ program check
     end subroutine
 
     subroutine node_operation(list)
-      class(list_type) :: list
-      type(node_operator_type) :: node
+      class(any_list_t) :: list
+      type(any_iterator_t) :: node
       class(*),allocatable :: val
       class(*),pointer :: val_ptr
       integer :: i
@@ -119,27 +119,27 @@ program check
       call list%show(node) ! show inside the list object
       call node%get_alloc(val) !newly allocated value
       call node%get_ptr(val_ptr ) ! pointer points inside the list
-      call obj_show(val)
+      call any_show(val)
       !=== an index can be used instead of an operator
       write(*,'("  2nd element=")',advance='no')
       call list%get_ptr(2,val_ptr)
-      call obj_show(val_ptr)
+      call any_show(val_ptr)
       print *,"!--- end node_operation --"
     end subroutine
 
     subroutine convert_sametype_list2array()
-      class(list_type),allocatable :: li
-      type(node_operator_type),allocatable :: nodearray(:)
+      class(any_list_t),allocatable :: li
+      type(any_iterator_t),allocatable :: nodearray(:)
       type(user_type),allocatable :: ud(:)
       integer :: i,n
-      allocate(list_type::li)
+      allocate(any_list_t::li)
       n=8
       print*,"!===   convert_sametype_list2array (Head:1~Tail:n)"
       do i=1,n
         call li%push_back(user_type(i,real(i,kind=real32)))
       end do
       nodearray = li%listarray()
-      print *,"! show values from node_operator_type",size(nodearray),li%size()
+      print *,"! show values from any_iterator_t",size(nodearray),li%size()
       do i=1,size(nodearray)
         write(output_unit,'(3x,i3)',advance='no') i
         call nodearray(i)%show(showproc=user_show_proc)
@@ -153,7 +153,7 @@ program check
     end subroutine
 
     impure elemental function polimophicval2userdefinedtype(self) result(ud)
-      type(node_operator_type),intent(in) :: self
+      type(any_iterator_t),intent(in) :: self
       type(user_type) :: ud
       class(*),allocatable :: var
       call self%get_alloc(var)
@@ -164,9 +164,9 @@ program check
     end function
 
     subroutine example_sort()
-      type(list_type) :: sortedlist,reversedlist,originlist
+      type(any_list_t) :: sortedlist,reversedlist,originlist
       real(kind=real64) :: x(10)
-      type(node_operator_type) :: n1,n2,n3
+      type(any_iterator_t) :: n1,n2,n3
       class(*),pointer :: x1,x2,x3
       integer :: i
       call random_number(x)
@@ -230,7 +230,7 @@ program check
     end function
 
     subroutine example_apply()
-      type(list_type) :: list
+      type(any_list_t) :: list
       integer :: i
       do i=1,5
         call list%push_back(real(i,kind=real64))
@@ -244,7 +244,7 @@ program check
     end subroutine
 
     subroutine example_remove_if()
-      type(list_type) :: list
+      type(any_list_t) :: list
       integer :: i
       do i=1,5
         call list%push_back(real(i,kind=real64))

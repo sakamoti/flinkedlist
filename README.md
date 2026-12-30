@@ -3,35 +3,39 @@
 ## flinkedlist, Fortran Linked List modules
 
 - flinkedlist is a pure Fortran library providing simple linked lists.
-- flinkedlist has two different types of linked lists. You can choose one of them.
-    - `m_unlimited_polymorphic_linkedlist.f90`
-        - this module define the linked list with node `class(*)`.
-    - `m_linkedlist.f90`
-        - this module define the linked list with node `type,abstract :: node_t`.
-        - user must define your own extends type of `node_t`.
+- flinkedlist has two different types of linked lists. Both are in the module `flinkedlist`, and you can choose one of them.
+    - `any_list_t`
+        - the elements are `class(*)`, so that data of any type can be added.
+    - `node_list_t`
+        - the elements are `class(node_t)`, so that you must define your own types which extend `node_t`.
 
-## Which module to use
-The two modules differ in where the links to the neighboring elements are stored.
+```fortran
+use flinkedlist, only: any_list_t, any_iterator_t ! list of any data, and its operator
+use flinkedlist, only: node_list_t, node_t        ! list of your types which extend `node_t`
+```
 
-- `m_unlimited_polymorphic_linkedlist` is a non-intrusive list. The links are in an internal node which points to your data, like `GList` of GLib. Your data types need no change, unless they deallocate their own pointer components (see [NOTES](#notes)).
-- `m_linkedlist` is an intrusive list. The links are in your own type, since it extends `node_t`. This is similar to `struct list_head` of the Linux kernel, but the list has copies of the nodes you add.
+## Which list to use
+The two lists differ in where the links to the neighboring elements are stored.
 
-Both modules can hold elements of different types in one list.
+- `any_list_t` is a non-intrusive list. The links are in an internal node which points to your data, like `GList` of GLib. Your data types need no change, unless they deallocate their own pointer components (see [NOTES](#notes)).
+- `node_list_t` is an intrusive list. The links are in your own type, since it extends `node_t`. This is similar to `struct list_head` of the Linux kernel, but the list has copies of the nodes you add.
 
-| | `m_unlimited_polymorphic_linkedlist` | `m_linkedlist` |
+Both lists can hold elements of different types in one list.
+
+| | `any_list_t` | `node_list_t` |
 |---|---|---|
 | Use it when | you want to store built-in types or existing types as they are | you design the types of the elements, and they share type-bound procedures |
 | Preparation | nothing | define types which extend `node_t` |
 | Use of a value | `select type` for each type | `select type` for each type, or only for your base type to call its type-bound procedures |
-| Position in a list | an index, or an operator (`node_operator_type`). Any number of operators can be used at the same time | an index, or the current node, which is one for each list |
-| Only in this module | show all elements, convert to an array | |
+| Position in a list | an index, or an operator (`any_iterator_t`). Any number of operators can be used at the same time | an index, or the current node, which is one for each list |
+| Only in this list | show all elements, convert to an array | |
 | Deallocation | automatic | call `clear` |
 
-For example, `m_linkedlist` is suitable for a queue, a stack, or a list of shapes which have their own `area` function.
+For example, `node_list_t` is suitable for a queue, a stack, or a list of shapes which have their own `area` function.
 
-Both modules have the same names for the same operations. They are also the same as those of `std::list` of C++, if it has the operation.
+Both lists have the same names for the same operations. They are also the same as those of `std::list` of C++, if it has the operation.
 
-| Operation | Function or subroutine | `m_unlimited_polymorphic_linkedlist` | `m_linkedlist` |
+| Operation | Function or subroutine | `any_list_t` | `node_list_t` |
 |---|---|---|---|
 | number of elements | function | `list%size()` | `list%size()` |
 | add an element to the tail or the head | subroutine | `list%push_back(x)`, `list%push_front(x)` | `list%push_back(x)`, `list%push_front(x)` |
@@ -51,14 +55,14 @@ Both modules have the same names for the same operations. They are also the same
 
 - `node` is an operator. After `erase(node)`, it points to the next element, or to nothing if the tail was deleted.
 - `index` is 1 for the head, and `list%size()` for the tail. If it is out of range, a message is shown and the list is not changed.
-- `insert(x)`, `insert_after(x)`, `erase_current()`, `get_ptr(ptr)` and `get_alloc(x)` of `m_linkedlist` use the current node. If there is no current node, the first three show a message and do not change the list. After `erase_current()`, the next node is the current node, or there is no current node if the tail was deleted.
+- `insert(x)`, `insert_after(x)`, `erase_current()`, `get_ptr(ptr)` and `get_alloc(x)` of `node_list_t` use the current node. If there is no current node, the first three show a message and do not change the list. After `erase_current()`, the next node is the current node, or there is no current node if the tail was deleted.
 - `list%erase()` can not be compiled. Use `clear` to delete all elements.
 
 An index is useful to use one element, but not to visit all elements of a long list, since the links are followed from the nearer end every time. Use `next` or `prev` for that.
 
 The following arguments are outputs.
 
-| Output | Declaration for `m_unlimited_polymorphic_linkedlist` | Declaration for `m_linkedlist` | If there is no element |
+| Output | Declaration for `any_list_t` | Declaration for `node_list_t` | If there is no element |
 |---|---|---|---|
 | `ptr` of `pop_back`, `pop_front` and `get_ptr` | `class(*),pointer :: ptr` | `class(node_t),pointer :: ptr` | null |
 | `x` of `get_alloc` | `class(*),allocatable :: x` | `class(node_t),allocatable :: x` | not allocated |
@@ -67,13 +71,13 @@ The following arguments are outputs.
 - An element taken by `pop_back` or `pop_front` does not belong to the list any more. Call `deallocate(ptr)` after you use it. Do not deallocate `ptr` of `get_ptr`, since it points to the element in the list.
 - `splice` also changes its argument. `b` of `a%splice(b)` becomes empty.
 
-`next` at the tail is different. An operator stays at the tail, but a list of `m_linkedlist` has no current node after that. `prev` at the head differs in the same way. A loop such as `do i=1,list%size()` works with both modules.
+`next` at the tail is different. An operator stays at the tail, but `node_list_t` has no current node after that. `prev` at the head differs in the same way. A loop such as `do i=1,list%size()` works with both lists.
 
-If you used version 1.0, see [Old names](#old-names).
+If you used the modules `m_unlimited_polymorphic_linkedlist` and `m_linkedlist`, see [Old names](#old-names).
 
 ## Build
 This repository is built using [fpm](https://fpm.fortran-lang.org/).
-You can also use this library by compiling `f90` code with your main program source code, since it is no dependency other than fortran code.
+You can also use this library by compiling `f90` code with your main program source code, since it is no dependency other than fortran code. Compile the files in `src`, with `flinkedlist.f90` as the last one.
 
 If you use fpm, do the following.
 ```bash
@@ -110,13 +114,13 @@ ford flinkedlist-doc-ford-settings.md
 ```
 
 ## USAGE
-`m_unlimited_polymorphic_linkedlist` can hold data of any type.
+`any_list_t` can hold data of any type.
 ```fortran
 program example_polymorphic
-  use m_unlimited_polymorphic_linkedlist
+  use flinkedlist
   implicit none
-  type(list_type),target :: list
-  type(node_operator_type) :: node
+  type(any_list_t),target :: list
+  type(any_iterator_t) :: node
   class(*),pointer :: ptr
   integer :: i
   call list%push_back(3)    ! data is added to the tail
@@ -138,10 +142,10 @@ program example_polymorphic
 end program
 ```
 
-`m_linkedlist` holds data of the types which extend `node_t`.
+`node_list_t` holds data of the types which extend `node_t`.
 ```fortran
 module my_node
-  use m_linkedlist
+  use flinkedlist
   implicit none
   type,extends(node_t) :: point_t
     real :: x = 0.0
@@ -150,10 +154,10 @@ module my_node
 end module
 
 program example_linkedlist
-  use m_linkedlist
+  use flinkedlist
   use my_node
   implicit none
-  type(list_t) :: list
+  type(node_list_t) :: list
   class(node_t),pointer :: node
   call list%push_back(point_t(x=1.0, y=2.0)) ! a node is added to the tail
   call list%push_back(point_t(x=3.0, y=4.0))
@@ -192,10 +196,10 @@ contains
 end module
 
 program example_sort
-  use m_unlimited_polymorphic_linkedlist
+  use flinkedlist
   use my_order
   implicit none
-  type(list_type) :: list
+  type(any_list_t) :: list
   call list%push_back(3)
   call list%push_back(1)
   call list%push_back(2)
@@ -203,7 +207,7 @@ program example_sort
   call list%showall()          ! 1, 2, 3
 end program
 ```
-With `m_linkedlist`, `one` and `two` are `class(node_t)`.
+With `node_list_t`, `one` and `two` are `class(node_t)`.
 
 ### Delete elements by a condition
 `remove_if` needs your function, which returns `.true.` for an element to delete.
@@ -227,10 +231,10 @@ contains
 end module
 
 program example_remove_if
-  use m_unlimited_polymorphic_linkedlist
+  use flinkedlist
   use my_condition
   implicit none
-  type(list_type) :: list
+  type(any_list_t) :: list
   integer :: i
   do i=1,5
     call list%push_back(i)
@@ -239,7 +243,7 @@ program example_remove_if
   call list%showall() ! 4, 5
 end program
 ```
-With `m_linkedlist`, `obj` is `class(node_t)`.
+With `node_list_t`, `obj` is `class(node_t)`.
 
 The number of deleted elements can be obtained by `call list%remove_if(is_smaller, passdata=4, n_removed=n)`. Use the keyword `n_removed=`, since the second argument is `passdata`, which accepts a variable of any type.
 
@@ -264,11 +268,11 @@ contains
 end module
 
 program example_apply
-  use m_unlimited_polymorphic_linkedlist
+  use flinkedlist
   use my_procedure
   implicit none
-  type(list_type) :: list
-  type(node_operator_type) :: node
+  type(any_list_t) :: list
+  type(any_iterator_t) :: node
   type(vector_t) :: vector
   class(*),pointer :: ptr
   integer :: i
@@ -286,7 +290,7 @@ program example_apply
   end select
 end program
 ```
-With `m_linkedlist`, `obj` is `class(node_t)`.
+With `node_list_t`, `obj` is `class(node_t)`.
 
 Compile your program and this library with OpenMP. Otherwise `parallel` has no effect, and the elements are processed one by one.
 ```bash
@@ -295,19 +299,19 @@ fpm run --profile release --flag "-fopenmp"
 The number of threads can be set by the environment variable `OMP_NUM_THREADS`. This is useful if each element needs much calculation. It is not for very light work such as an addition, since following the links takes most of the time.
 
 ### Tree
-A type which extends `list_type` can be a node of a tree. Its children are the elements of the list. `push_back` adds a branch together with all its children, and an assignment copies the whole tree.
+A type which extends `any_list_t` can be a node of a tree. Its children are the elements of the list. `push_back` adds a branch together with all its children, and an assignment copies the whole tree.
 ```fortran
 module my_tree
-  use m_unlimited_polymorphic_linkedlist
+  use flinkedlist
   implicit none
-  type,extends(list_type) :: tree_t
+  type,extends(any_list_t) :: tree_t
     character(len=:),allocatable :: name
   end type
 contains
   recursive subroutine show_tree(tree, depth)
     type(tree_t),intent(in),target :: tree
     integer,intent(in) :: depth
-    type(node_operator_type) :: node
+    type(any_iterator_t) :: node
     class(*),pointer :: ptr
     integer :: i
     print '(a)',repeat("  ",depth)//tree%name
@@ -348,25 +352,25 @@ root
 ```
 If the variable on the left side of an assignment already has children, call `clear` for it first (see [NOTES](#notes)).
 
-With `m_linkedlist`, `push_back` does not copy the children. Use `splice` to move them, as in the documentation of [`list_t`](https://sakamoti.github.io/flinkedlist/type/list_t.html).
+With `node_list_t`, `push_back` does not copy the children. Use `splice` to move them, as in the documentation of [`node_list_t`](https://sakamoti.github.io/flinkedlist/type/node_list_t.html).
 
 ### More examples
 Please check these codes for more examples.
-- Usage of `m_unlimited_polymorphic_linkedlist.f90`
+- Usage of `any_list_t`
     - `example/example_m_unlimited_polymorphic_linkedlist.f90`
     - `example/example_tree.f90`: a tree
-- Usage of `m_linkedlist.f90`
+- Usage of `node_list_t`
     - `example/example_m_linkedlist.f90`
     - `example/m_linkedlist_node_definitioin.f90`
 
 ## NOTES
 <!-- Indent inner items by 4 spaces in this file. ford shows this file, and it ignores 2 spaces. -->
 
-- Both modules
+- Both lists
     - `b = a` copies all elements. If `b` is allocatable, allocate it with the shape of `a` before the assignment.
     - Do not assign overlapping parts of an array of lists, such as `a = a(2:1:-1)`. Copy them to another array first. `a = a(1)` is available. An assignment of a list to itself does nothing.
-    - If a list is an allocatable component of a derived type, an assignment of the derived type does not copy the elements with gfortran 15.2. Both variables share them, and they are deallocated twice. Allocate the component and assign it directly (`b%list = a%list`). An assignment to a `class(list_t),allocatable` variable has the same problem.
-    - The elements are also shared, and deallocated twice, if a list is copied in one of the following ways. Declare the copy as `type(list_t)` or `type(list_type)`, and use `b = a`.
+    - If a list is an allocatable component of a derived type, an assignment of the derived type does not copy the elements with gfortran 15.2. Both variables share them, and they are deallocated twice. Allocate the component and assign it directly (`b%list = a%list`). An assignment to a `class(node_list_t),allocatable` variable has the same problem.
+    - The elements are also shared, and deallocated twice, if a list is copied in one of the following ways. Declare the copy as `type(node_list_t)` or `type(any_list_t)`, and use `b = a`.
         - an assignment to a `class(*),allocatable` variable
         - `allocate(b, source=a)`
         - a structure constructor of a type which has a list as its component (`your_type(list=a)`)
@@ -384,28 +388,49 @@ Please check these codes for more examples.
     - The function given to `remove_if` must not add elements to the list, delete them or sort the list. If it does, an error is shown and `remove_if` deletes no element.
     - The procedure given to `apply` must not add elements to the list or delete them. If it does, an error is shown and the rest of the elements are not processed. With `parallel=.true.`, the program may crash instead.
     - With `parallel=.true.`, the procedure given to `apply` is called by several threads at the same time, and the order of the elements is not fixed. Change only the element (`obj`) and local variables in it, or use `critical` or `atomic` of OpenMP. A local variable with the `save` attribute or an initial value (`integer :: i = 0`) is shared by all threads.
-- `m_linkedlist.f90`
+- `node_list_t`
     - Nodes are not deallocated automatically. Call `clear` before a list goes out of scope.
     - Do not pass a list which has nodes to an `intent(out)` argument, since the nodes can not be deallocated any more. Use `intent(inout)` and call `clear` first.
     - Do not pass a node in a list to an `intent(out)` argument, since the list is cut there. Use `intent(inout)`, or make the new value in another variable and assign it to the node (`node = new_value`).
     - Do not return a list from a function, since nodes of the function result can not be deallocated. Use an argument of a subroutine instead.
     - If a node has a list as its component, the following operations do not copy the elements of the inner list, and both nodes share them: `push_back`, `push_front`, `insert`, `b = a` and `get_alloc`. Add the node while its inner list is empty, get a pointer to it by `get_ptr`, and then add elements to the inner list. Do not copy a list which has such nodes.
     - gfortran 15.2 can not compile an assignment of nodes in `where` and `forall`. Use `merge`, `do` or `do concurrent` instead.
-- `m_unlimited_polymorphic_linkedlist.f90`
+- `any_list_t`
     - Elements are deallocated automatically.
     - Do not call `clear`, or `init` and `head` of an operator, in the finalizer of an element. They can be recursive calls, like an assignment.
-    - If a type has a `list_type` component or extends `list_type`, do not assign it (`b = a`) while the list of `b` has elements. With gfortran 15.2, the elements of `b` are deallocated twice. Call `clear` for the list of `b` first (`call b%list%clear()`), or assign each component (`b%list = a%list`). For an extended type, assign the parent (`b%list_type = a%list_type`) and the other components.
+    - If a type has a `any_list_t` component or extends `any_list_t`, do not assign it (`b = a`) while the list of `b` has elements. With gfortran 15.2, the elements of `b` are deallocated twice. Call `clear` for the list of `b` first (`call b%list%clear()`), or assign each component (`b%list = a%list`). For an extended type, assign the parent (`b%any_list_t = a%any_list_t`) and the other components.
     - With gfortran 15.2, do not use an array of lists in functions such as `cshift`, `reshape`, `pack` and `spread`, and do not put variables of a type which has a list as its component in an array constructor (`[x, y]`). The elements of the original lists are deallocated. Use `do`, or a vector subscript such as `b = a([2,1])`.
-    - With gfortran 15.2, do not return a type which has a list as its component, or an allocatable array of lists, from a function. The elements are deallocated twice. Use an argument of a subroutine instead. A function can return a single `list_type`, but assign the result to a variable first (`b = f()`). If the function is called in an expression or an array constructor (such as `[f(), f()]`), the elements of the result are not deallocated.
+    - With gfortran 15.2, do not return a type which has a list as its component, or an allocatable array of lists, from a function. The elements are deallocated twice. Use an argument of a subroutine instead. A function can return a single `any_list_t`, but assign the result to a variable first (`b = f()`). If the function is called in an expression or an array constructor (such as `[f(), f()]`), the elements of the result are not deallocated.
     - `listarray` returns copies of the elements. Use `listarray_ptr` to change or delete the elements in the list.
     - If elements are lists or empty strings, do not assign the result of `listarray` to another variable (`array2 = array1`). Inner lists would be deallocated twice, and the program crashes at an empty string with gfortran 15.2. Call `listarray` again instead.
-    - Call `init` of `node_operator_type` again after its list is deallocated, even if the list is allocated again.
-    - `list_type` and a type which extends it can be an element of another list, but `list_t` of `m_linkedlist` and a user defined type which has a list as its component can not.
+    - Call `init` of `any_iterator_t` again after its list is deallocated, even if the list is allocated again.
+    - `any_list_t` and a type which extends it can be an element of another list, but `node_list_t` and a user defined type which has a list as its component can not.
 
 ## Old names
-The names of version 1.0 are deprecated. They still work as before, and will be removed in version 2.0.
+The following names are deprecated. They still work as before, and will be removed in version 2.0.
 
-| `m_unlimited_polymorphic_linkedlist` | New name |
+### Modules and types
+| Module `m_unlimited_polymorphic_linkedlist` | Module `flinkedlist` |
+|---|---|
+| `list_type` | `any_list_t` |
+| `node_operator_type` | `any_iterator_t` |
+| `list_comp_func`, `list_pred_func`, `list_apply_proc` | `any_comp_func`, `any_pred_func`, `any_apply_proc` |
+| `list_sort_func` | none. Use `any_comp_func`, which has the opposite meaning (see below) |
+| `obj_show`, `obj_show_proc` | `any_show`, `any_show_proc` |
+
+| Module `m_linkedlist` | Module `flinkedlist` |
+|---|---|
+| `list_t` | `node_list_t` |
+| `node_t`, `node_comp_func`, `node_pred_func`, `node_apply_proc` | the same names |
+
+- The names above which have changed can not be used with `flinkedlist`. Change the `use` statement first. The compiler then shows the old names which are left in your program.
+- An old name and its new name are the same type, so that you can change your program little by little. A list can be passed between procedures which use the old names and the new names.
+- If your type extends a list, its parent component has the name which you wrote in `extends`. If you change it to `extends(any_list_t)`, change also `x%list_type` to `x%any_list_t`.
+
+### Procedures
+These old names can be used with both the old modules and `flinkedlist`.
+
+| `any_list_t` (`list_type`) | New name |
 |---|---|
 | `list%append(x)` | `list%push_front(x)` |
 | `list%append(x, addloc=node)` | `list%insert_after(node, x)` |
@@ -414,7 +439,7 @@ The names of version 1.0 are deprecated. They still work as before, and will be 
 | `list%delall()` | `list%clear()` |
 | `list%sort(func)`, `list%sort(func, data)` | `list%sort(comp=is_less)`, `list%sort(comp=is_less, passdata=data)` |
 
-| `m_linkedlist` | New name |
+| `node_list_t` (`list_t`) | New name |
 |---|---|
 | `list%append(x)` | `list%push_back(x)` |
 | `list%entries()` (64-bit integer) | `list%size()` (default integer) |
@@ -426,7 +451,7 @@ The names of version 1.0 are deprecated. They still work as before, and will be 
 | `list%get_current_nodeclass(x)` | `list%get_ptr(x)` for a pointer, `list%get_alloc(x)` for an allocatable variable |
 | `list%get_nodeclass(index, x)` | `list%get_ptr(index, x)` for a pointer, `list%get_alloc(index, x)` for an allocatable variable |
 
-- `append` adds an element to the head in `m_unlimited_polymorphic_linkedlist`, but to the tail in `m_linkedlist`.
+- `append` adds an element to the head of `any_list_t`, but to the tail of `node_list_t`.
 - `func` and `comp` of `sort` have the opposite meanings. `func(one, two)` is `.true.` if the two elements must be swapped, and `comp(one, two)` is `.true.` if they are in the correct order. Exchange `one` and `two` in your function (such as `one > two` to `one < two`), and give it with `comp=`. A function without `comp=` is still used as `func`.
 - `showall` shows each element with its index, which is 1 for the head. In version 1.0, the numbers were in the opposite order.
-- If your type extends `list_type` or `list_t`, its own components and procedures can not have the new names, such as `size`.
+- If your type extends a list, its own components and procedures can not have the new names, such as `size`.

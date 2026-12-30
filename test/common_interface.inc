@@ -1,6 +1,6 @@
     ! Operations which must give the same result in both modules. This is included by `test_common_interface.f90`.
     !   list,other,third : lists
-    !   pos              : list (`m_linkedlist`) or operator of `list` (`m_unlimited_polymorphic_linkedlist`)
+    !   pos              : list (`node_list_t`) or operator of `list` (`any_list_t`)
     !   ptr,other_ptr    : pointers to an element
     !   copy             : allocatable variable
 

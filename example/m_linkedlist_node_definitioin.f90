@@ -1,6 +1,6 @@
 module mynode
     use iso_fortran_env
-    use m_linkedlist
+    use flinkedlist
     implicit none
     public
 

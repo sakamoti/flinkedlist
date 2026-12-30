@@ -1,6 +1,6 @@
 module linkedlist_regression_types
-    !! types for the regression tests of `m_linkedlist`
-    use m_linkedlist
+    !! types for the regression tests of `node_list_t`
+    use flinkedlist
     use iso_fortran_env, only : int64
     implicit none
     public
@@ -14,33 +14,33 @@ module linkedlist_regression_types
         integer :: unlink = 0
     end type
 
-    type,extends(list_t) :: named_list_t
+    type,extends(node_list_t) :: named_list_t
         !! this only needs to be compiled
         integer :: copy = 0
         integer :: unlink = 0
     end type
 
     type,extends(node_t) :: tree_t
-        type(list_t) :: children
+        type(node_list_t) :: children
     contains
         final :: tree_final
     end type
 
     type,extends(node_t) :: branch_t
         !! no finalizer, so that a copy which shares the inner list can be deallocated
-        type(list_t) :: children
+        type(node_list_t) :: children
     end type
 
     type,extends(node_t) :: remover_t
         !! the finalizer removes a node of another list
-        type(list_t),pointer :: other => null()
+        type(node_list_t),pointer :: other => null()
     contains
         final :: remover_final
     end type
 
     type,extends(node_t) :: watcher_t
         !! the finalizer looks at the list which has this node
-        type(list_t),pointer :: list => null()
+        type(node_list_t),pointer :: list => null()
     contains
         final :: watcher_final
     end type
@@ -54,7 +54,7 @@ module linkedlist_regression_types
 
     integer :: n_applied = 0
     integer :: n_compared = 0
-    type(list_t),pointer :: changed_list => null() !! list which is changed by the procedures for `sort` and `apply`
+    type(node_list_t),pointer :: changed_list => null() !! list which is changed by the procedures for `sort` and `apply`
     integer :: n_finalized = 0
     integer(int64) :: n_entries = 0
 
@@ -84,7 +84,7 @@ module linkedlist_regression_types
 
     recursive subroutine getter_final(self)
         type(getter_t),intent(inout) :: self
-        type(list_t) :: list
+        type(node_list_t) :: list
         class(node_t),allocatable :: node
         if(.not.self%is_active) return
         call list%append(page_t())
@@ -195,8 +195,8 @@ module linkedlist_regression_types
 end module
 
 program test_m_linkedlist_regression
-    !! Regression tests for `m_linkedlist`. Stops with a non-zero status on failure.
-    use m_linkedlist
+    !! Regression tests for `node_list_t`. Stops with a non-zero status on failure.
+    use flinkedlist
     use linkedlist_regression_types
     use iso_fortran_env
     implicit none
@@ -250,7 +250,7 @@ program test_m_linkedlist_regression
 
   contains
     subroutine extend_nonempty_with_nonempty()
-      type(list_t) :: list, other
+      type(node_list_t) :: list, other
       call fill(list, [1,2,3])
       call fill(other, [4,5,6])
       call list%extend(other)
@@ -261,7 +261,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine extend_empty_with_nonempty()
-      type(list_t) :: list, other
+      type(node_list_t) :: list, other
       call fill(other, [1,2,3])
       call list%extend(other)
       call check(list, [1,2,3], "extend: empty with non-empty")
@@ -269,7 +269,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine extend_with_empty()
-      type(list_t) :: list, other
+      type(node_list_t) :: list, other
       call fill(list, [1,2,3])
       call list%extend(other)
       call check(list, [1,2,3], "extend: non-empty with empty")
@@ -278,7 +278,7 @@ program test_m_linkedlist_regression
 
     subroutine modify_after_extend()
       !! operations which depend on the number of nodes and on the backward links
-      type(list_t) :: list, other
+      type(node_list_t) :: list, other
       class(node_t), pointer :: node_ptr
       call fill(list, [1,2,3])
       call fill(other, [4,5,6])
@@ -295,7 +295,7 @@ program test_m_linkedlist_regression
 
     subroutine append_copied_node()
       !! a node copied out of a list must not bring the links of the original list
-      type(list_t) :: list, other
+      type(node_list_t) :: list, other
       class(node_t), allocatable :: node
       integer :: i
       call fill(list, [1,2,3])
@@ -314,7 +314,7 @@ program test_m_linkedlist_regression
 
     subroutine assign_whole_node()
       !! assignment to a node in a list must change its value only
-      type(list_t) :: list
+      type(node_list_t) :: list
       type(i32node_t) :: node
       integer :: i, values(4)
       values = [1,2,3,4]
@@ -337,7 +337,7 @@ program test_m_linkedlist_regression
 
     subroutine assign_node_to_variable()
       !! a variable copied from a node in a list must not be linked to the list
-      type(list_t) :: list, other
+      type(node_list_t) :: list, other
       type(i32node_t) :: node
       class(node_t), pointer :: node_ptr
       call fill(list, [1,2,3])
@@ -354,7 +354,7 @@ program test_m_linkedlist_regression
 
     subroutine assign_node_array()
       !! gfortran 15.2 fails to compile this if the assignment of links is elemental
-      type(list_t) :: list
+      type(node_list_t) :: list
       type(i32node_t) :: node, nodes(3), copied(3)
       integer :: i
       node%idx = 7
@@ -369,7 +369,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine set_node(list, loc, node)
-      class(list_t), intent(inout) :: list
+      class(node_list_t), intent(inout) :: list
       integer, intent(in) :: loc
       type(i32node_t), intent(in) :: node
       class(node_t), pointer :: node_ptr
@@ -381,7 +381,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine copy_node_in_list(list, from, to)
-      class(list_t), intent(inout) :: list
+      class(node_list_t), intent(inout) :: list
       integer, intent(in) :: from, to
       class(node_t), pointer :: node_ptr
       call list%get_nodeclass(from, node_ptr)
@@ -392,7 +392,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine extend_by_itself()
-      type(list_t) :: list
+      type(node_list_t) :: list
       call fill(list, [1,2,3])
       call list%extend(list)
       call check(list, [1,2,3], "extend: by itself")
@@ -400,7 +400,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine assign_list()
-      type(list_t) :: list, other
+      type(node_list_t) :: list, other
       call fill(list, [1,2,3])
       call fill(other, [7,8])
       other = list
@@ -418,7 +418,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine assign_list_array()
-      type(list_t) :: lists(2), others(2)
+      type(node_list_t) :: lists(2), others(2)
       integer :: i
       call fill(lists(1), [1,2,3])
       call fill(others(2), [9])
@@ -436,7 +436,7 @@ program test_m_linkedlist_regression
 
     subroutine use_component_named_link()
       !! private names in the library must not collide with the names in extended types
-      type(list_t) :: list
+      type(node_list_t) :: list
       type(page_t) :: page
       class(node_t), pointer :: node_ptr
       page%link = "page1"
@@ -455,7 +455,7 @@ program test_m_linkedlist_regression
 
     subroutine clear_tree()
       !! the finalizer of a node clears another list. This needs `-fcheck=all` to be detected
-      type(list_t) :: list
+      type(node_list_t) :: list
       class(node_t), pointer :: node_ptr
       type(tree_t) :: tree
       integer :: i
@@ -477,7 +477,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine insert_out_of_range()
-      type(list_t) :: list
+      type(node_list_t) :: list
       call list%insert(1, i32node_factory(9))
       call check(list, [integer ::], "insert: empty list")
       call fill(list, [1,2])
@@ -489,7 +489,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine remove_out_of_range()
-      type(list_t) :: list
+      type(node_list_t) :: list
       call list%remove(1)
       call check(list, [integer ::], "remove: empty list")
       call fill(list, [1,2])
@@ -501,7 +501,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine insert_copied_node_at_head()
-      type(list_t) :: list
+      type(node_list_t) :: list
       class(node_t), allocatable :: node
       call fill(list, [1,2,3])
       call list%get_nodeclass(3, node)
@@ -511,7 +511,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine clear_current_node()
-      type(list_t) :: list
+      type(node_list_t) :: list
       call fill(list, [1,2,3])
       call list%set_current_node_to_head()
       call list%clear()
@@ -519,7 +519,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine extend_with_current_node()
-      type(list_t) :: list, other
+      type(node_list_t) :: list, other
       call fill(list, [1])
       call fill(other, [2,3])
       call other%set_current_node_to_head()
@@ -529,7 +529,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine check_status_of_before()
-      type(list_t) :: list
+      type(node_list_t) :: list
       integer :: status
       call fill(list, [1,2])
       call list%set_current_node_to_tail()
@@ -541,7 +541,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine get_copy_of_current_node()
-      type(list_t) :: list
+      type(node_list_t) :: list
       class(node_t), allocatable, target :: node
       class(node_t), pointer :: ptr
       call fill(list, [1,2])
@@ -557,8 +557,8 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine remove_in_finalizer()
-      type(list_t) :: list
-      type(list_t), target :: other
+      type(node_list_t) :: list
+      type(node_list_t), target :: other
       class(node_t), pointer :: ptr
       type(remover_t) :: node
       call fill(other, [1,2])
@@ -575,7 +575,7 @@ program test_m_linkedlist_regression
 
     subroutine assign_element_to_whole_array()
       !! the right side is also one of the elements which are assigned
-      type(list_t) :: lists(3)
+      type(node_list_t) :: lists(3)
       integer :: i
       call fill(lists(1), [1])
       call fill(lists(2), [2,3])
@@ -588,7 +588,7 @@ program test_m_linkedlist_regression
 
     subroutine change_node_by_assignment()
       !! this is what the comment of `node_t` recommends instead of an `intent(out)` argument
-      type(list_t) :: list
+      type(node_list_t) :: list
       class(node_t), pointer :: node_ptr
       type(i32node_t) :: new_value
       call fill(list, [1,2,3,4])
@@ -610,7 +610,7 @@ program test_m_linkedlist_regression
 
     subroutine use_list_in_finalizer()
       !! the list must be empty when the finalizers of its nodes are called by `clear`
-      type(list_t), target :: list
+      type(node_list_t), target :: list
       type(watcher_t) :: node
       class(node_t), pointer :: node_ptr
       integer :: i
@@ -629,7 +629,7 @@ program test_m_linkedlist_regression
 
     subroutine get_copy_in_finalizer()
       !! the finalizer of the old value gets a copy, too. This needs `-fcheck=all` to be detected
-      type(list_t) :: list
+      type(node_list_t) :: list
       class(node_t), allocatable :: node
       call fill(list, [1])
       call list%set_current_node_to_head()
@@ -647,8 +647,8 @@ program test_m_linkedlist_regression
     subroutine get_copy_from_inner_list(is_current)
       !! the list is a component of the value which is replaced
       logical, intent(in) :: is_current
-      type(list_t) :: list
-      type(list_t), pointer :: inner
+      type(node_list_t) :: list
+      type(node_list_t), pointer :: inner
       class(node_t), pointer :: ptr
       class(node_t), allocatable, target :: node
       call list%append(branch_t())
@@ -675,7 +675,7 @@ program test_m_linkedlist_regression
 
     function children_of(node_ptr) result(children)
       class(node_t), pointer, intent(in) :: node_ptr
-      type(list_t), pointer :: children
+      type(node_list_t), pointer :: children
       children => null()
       select type(node_ptr)
       type is(branch_t)
@@ -685,7 +685,7 @@ program test_m_linkedlist_regression
 
     subroutine remove_current_node_in_finalizer()
       !! the finalizer of the old value removes the node which is copied
-      type(list_t), target :: list
+      type(node_list_t), target :: list
       class(node_t), allocatable, target :: node
       class(node_t), pointer :: ptr
       call fill(list, [1,2])
@@ -711,7 +711,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine pop_nodes()
-      type(list_t) :: list
+      type(node_list_t) :: list
       class(node_t), pointer :: node_ptr
       call fill(list, [1,2,3])
       call list%set_current_node_to_head()
@@ -735,7 +735,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine pop_and_check(list, is_head, expected, label)
-      class(list_t), intent(inout) :: list
+      class(node_list_t), intent(inout) :: list
       logical, intent(in) :: is_head
       integer, intent(in) :: expected
       character(len=*), intent(in) :: label
@@ -750,7 +750,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine replace_and_check_null(list, node_ptr, is_head, label)
-      class(list_t), intent(inout) :: list
+      class(node_list_t), intent(inout) :: list
       class(node_t), pointer, intent(inout) :: node_ptr
       logical, intent(in) :: is_head
       character(len=*), intent(in) :: label
@@ -766,7 +766,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine remove_current_node()
-      type(list_t) :: list
+      type(node_list_t) :: list
       call fill(list, [1,2,3,4])
       call list%set_current_node_to_head()
       call list%remove(1)
@@ -782,7 +782,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine get_out_of_range()
-      type(list_t) :: list
+      type(node_list_t) :: list
       class(node_t), pointer :: node_ptr
       class(node_t), allocatable :: node
       integer, parameter :: loc(5) = [-1,0,1,4,5]
@@ -806,7 +806,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine status_without_current_node()
-      type(list_t) :: list
+      type(node_list_t) :: list
       integer :: status
       status = 0
       call list%next(status)
@@ -824,7 +824,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine push_and_erase()
-      type(list_t) :: list, lists(3)
+      type(node_list_t) :: list, lists(3)
       integer :: i, k
       call list%push_front(i32node_factory(2))
       call check(list, [2], "push_front: empty list")
@@ -849,7 +849,7 @@ program test_m_linkedlist_regression
 
     subroutine insert_at_current_node()
       !! the current node must not change
-      type(list_t) :: list
+      type(node_list_t) :: list
       call list%insert(i32node_factory(9)) ! no current node
       call list%insert_after(i32node_factory(9))
       call check(list, [integer ::], "insert at the current node: empty list")
@@ -873,7 +873,7 @@ program test_m_linkedlist_regression
 
     subroutine erase_current_node()
       !! remove odd numbers while the nodes are visited
-      type(list_t) :: list
+      type(node_list_t) :: list
       call list%erase_current() ! no current node
       call fill(list, [1,3,4,5,6,7,9])
       call list%erase_current()
@@ -899,7 +899,7 @@ program test_m_linkedlist_regression
 
     subroutine erase_current_node_in_finalizer()
       !! the finalizer of the current node removes the next node, which is the new current node
-      type(list_t), target :: list
+      type(node_list_t), target :: list
       type(remover_t) :: remover
       remover%other => list
       call list%push_back(remover)
@@ -914,7 +914,7 @@ program test_m_linkedlist_regression
 
     subroutine remove_nodes_by_condition()
       !! the current node must stay, or move to the next node which is left
-      type(list_t) :: list
+      type(node_list_t) :: list
       call list%remove_if(is_odd)
       call check(list, [integer ::], "remove_if: empty list")
       call fill(list, [1,2,3,5,6,7])
@@ -939,7 +939,7 @@ program test_m_linkedlist_regression
 
     subroutine remove_if_with_change_of_list()
       !! no node must be removed if the function changes the list
-      type(list_t), target :: list
+      type(node_list_t), target :: list
       integer :: i, n
       changed_list => list
       do i=1,4
@@ -958,7 +958,7 @@ program test_m_linkedlist_regression
 
     subroutine remove_if_with_sort_in_function()
       !! no node must be removed if the function sorts the list, since the links are followed in the old order
-      type(list_t), target :: list
+      type(node_list_t), target :: list
       integer :: i, n
       changed_list => list
       do i=1,4
@@ -979,7 +979,7 @@ program test_m_linkedlist_regression
 
     subroutine apply_with_sort_in_procedure()
       !! all nodes must be processed once, even if the procedure sorts the list
-      type(list_t), target :: list
+      type(node_list_t), target :: list
       call fill(list, [41,12,33,24])
       changed_list => list
       n_applied = 0
@@ -992,7 +992,7 @@ program test_m_linkedlist_regression
 
     subroutine remove_if_with_finalizer()
       !! the finalizers of the removed nodes remove the first node of the same list
-      type(list_t), target :: list
+      type(node_list_t), target :: list
       type(remover_t) :: remover
       remover%other => list
       call list%push_back(remover)
@@ -1006,7 +1006,7 @@ program test_m_linkedlist_regression
 
     subroutine sort_nodes()
       !! the order of equal nodes and the current node must be kept
-      type(list_t) :: list
+      type(node_list_t) :: list
       class(node_t), pointer :: node_ptr, node_ptr2
       integer :: i, n
       call list%sort(comp=is_less_tens)
@@ -1036,7 +1036,7 @@ program test_m_linkedlist_regression
 
     subroutine sort_with_change_of_list()
       !! the list must be kept if `comp` changes it
-      type(list_t), target :: list
+      type(node_list_t), target :: list
       integer :: i
       changed_list => list
       call fill(list, [30,20,10])
@@ -1056,7 +1056,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine apply_to_nodes()
-      type(list_t), target :: list
+      type(node_list_t), target :: list
       integer :: i
       integer, parameter :: n = 3000
       n_applied = 0
@@ -1079,7 +1079,7 @@ program test_m_linkedlist_regression
 
     subroutine apply_to_inner_lists()
       !! different lists are changed at the same time
-      type(list_t) :: list
+      type(node_list_t) :: list
       class(node_t), pointer :: node_ptr
       integer :: i, k
       do i=1,100
@@ -1102,7 +1102,7 @@ program test_m_linkedlist_regression
     end subroutine
 
     subroutine fill(list, values)
-      class(list_t), intent(inout) :: list
+      class(node_list_t), intent(inout) :: list
       integer, intent(in) :: values(:)
       integer :: i
       do i=1,size(values)
@@ -1112,7 +1112,7 @@ program test_m_linkedlist_regression
 
     subroutine check(list, expected, label)
       !! check the number of nodes and the values in both directions
-      class(list_t), intent(inout) :: list
+      class(node_list_t), intent(inout) :: list
       integer, intent(in) :: expected(:)
       character(len=*), intent(in) :: label
       integer :: i
@@ -1133,7 +1133,7 @@ program test_m_linkedlist_regression
 
     integer function current_value(list)
       !! value of the current node, or -huge(1) if there is no current node
-      class(list_t), intent(inout) :: list
+      class(node_list_t), intent(inout) :: list
       class(node_t), pointer :: node_ptr
       call list%get_current_nodeclass(node_ptr)
       current_value = node_value(node_ptr)

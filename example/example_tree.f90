@@ -1,16 +1,16 @@
 module tree_definition
   !! a tree whose nodes are lists
-  use m_unlimited_polymorphic_linkedlist
+  use flinkedlist
   implicit none
   private
   public add
   public show_tree
 
-  type,public,extends(list_type) :: tree_t
+  type,public,extends(any_list_t) :: tree_t
     !! node of a tree
     !!
     !! The children are the elements of the list, so that `push_back`, `erase`, `size` etc. are for the children.
-    !! Extend `list_type` as in this type. A type which has a list as its component can not be an element of a list.
+    !! Extend `any_list_t` as in this type. A type which has a list as its component can not be an element of a list.
     character(len=:),allocatable :: name
   end type
 
@@ -27,7 +27,7 @@ module tree_definition
       !! show the names of all nodes
       type(tree_t),intent(in),target :: tree
       character(len=*),intent(in),optional :: indent !! characters before the names of the children
-      type(node_operator_type) :: pos
+      type(any_iterator_t) :: pos
       class(*),pointer :: child
       character(len=:),allocatable :: head
       integer :: i

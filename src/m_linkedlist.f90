@@ -1,9 +1,12 @@
-module m_linkedlist
+module flinkedlist__node
+    !! list whose elements are data of your types which extend `node_t` (`node_list_t`)
+    !!
+    !! Use the module `flinkedlist`, which has this module and `flinkedlist__any`.
     use iso_fortran_env
     implicit none
     private
 
-    public node_t, list_t
+    public node_t, node_list_t
     public node_comp_func  ! function interface for `sort`
     public node_pred_func  ! function interface for `remove_if`
     public node_apply_proc ! subroutine interface for `apply`
@@ -62,7 +65,7 @@ module m_linkedlist
         class(node_t),pointer :: ptr => null()
     end type
 
-    type :: list_t
+    type :: node_list_t
         !! doubly linked list of nodes which extend `node_t`
         !!
         !! @note
@@ -87,7 +90,7 @@ module m_linkedlist
         !! ```fortran
         !! type,extends(node_t) :: tree_t
         !!   character(len=:),allocatable :: name
-        !!   type(list_t) :: children ! list of `tree_t`
+        !!   type(node_list_t) :: children ! list of `tree_t`
         !! end type
         !!
         !! subroutine add_branch(parent, branch)
@@ -160,7 +163,7 @@ module m_linkedlist
         procedure,non_overridable,public :: sort => list_t_sort
         procedure,non_overridable,public :: apply => list_t_apply
         generic,public :: assignment(=) => list_t_copy ! deep copy
-        ! iteration. The names are the same as those of `node_operator_type` of `m_unlimited_polymorphic_linkedlist`
+        ! iteration. The names are the same as those of `any_iterator_t`
         procedure,non_overridable,public :: head => list_t_set_current_node_to_head
         procedure,non_overridable,public :: tail => list_t_set_current_node_to_tail
         procedure,non_overridable,public :: next => list_t_next_node
@@ -252,7 +255,7 @@ module m_linkedlist
 
     pure elemental function list_t_size(self) result(n)
         !! number of nodes in the list
-        class(list_t),intent(in) :: self
+        class(node_list_t),intent(in) :: self
         integer :: n
         n = int(self%n_elements)
     end function
@@ -261,14 +264,14 @@ module m_linkedlist
         !! deprecated: true
         !!
         !! number of nodes in the list. Use `size`, whose result is a default integer.
-        class(list_t),intent(in) :: self
+        class(node_list_t),intent(in) :: self
         list_t_entries = self%n_elements
     end function
 
     subroutine list_t_pop_tail(self, node_ptr)
         !! take the last node out of the list. `node_ptr` is null if the list is empty.
         !! The node must be deallocated by the caller.
-        class(list_t), intent(inout) :: self
+        class(node_list_t), intent(inout) :: self
         class(node_t), pointer :: node_ptr
         node_ptr => self%list_tail_
         if(associated(node_ptr)) call list_t_unlink(self, node_ptr)
@@ -277,7 +280,7 @@ module m_linkedlist
     subroutine list_t_pop_head(self, node_ptr)
         !! take the first node out of the list. `node_ptr` is null if the list is empty.
         !! The node must be deallocated by the caller.
-        class(list_t), intent(inout) :: self
+        class(node_list_t), intent(inout) :: self
         class(node_t), pointer :: node_ptr
         node_ptr => self%list_head_
         if(associated(node_ptr)) call list_t_unlink(self, node_ptr)
@@ -286,7 +289,7 @@ module m_linkedlist
     subroutine list_t_link(self, node_ptr, nxt)
         !! put a node which is not in a list before `nxt`, or at the tail if `nxt` is null.
         ! Do not give a component of the list such as `self%list_head_` to `nxt`, since it is changed here.
-        class(list_t), intent(inout) :: self
+        class(node_list_t), intent(inout) :: self
         class(node_t), pointer, intent(in) :: node_ptr
         class(node_t), pointer, intent(in) :: nxt
         class(node_t), pointer :: bef
@@ -315,7 +318,7 @@ module m_linkedlist
     subroutine list_t_unlink(self, node_ptr)
         !! detach a node from the list without deallocating it.
         !! The current node moves to the next one if it is detached.
-        class(list_t), intent(inout) :: self
+        class(node_list_t), intent(inout) :: self
         class(node_t), pointer, intent(in) :: node_ptr
         if(associated(self%current_node, node_ptr)) self%current_node => node_ptr%node_link_%nxt
         if(associated(node_ptr%node_link_%bef))then
@@ -337,9 +340,9 @@ module m_linkedlist
     impure elemental subroutine list_t_copy(left, right)
         !! copy all nodes. The nodes which `left` has are deallocated.
         ! not `recursive`, since `recursive` with `elemental` is a feature of Fortran 2018
-        class(list_t), intent(inout) :: left
-        type(list_t), intent(in) :: right
-        type(list_t) :: copied
+        class(node_list_t), intent(inout) :: left
+        type(node_list_t), intent(in) :: right
+        type(node_list_t) :: copied
         class(node_t), pointer :: node_ptr
         ! do nothing if both are the same list. `right` must be kept, since it is used again for the other
         ! elements in an assignment to an array such as `a = a(1)`
@@ -358,7 +361,7 @@ module m_linkedlist
 
     subroutine list_t_push_front(self, node)
         !! add a copy of `node` to the head of the list.
-        class(list_t),intent(inout) :: self
+        class(node_list_t),intent(inout) :: self
         class(node_t),intent(in) :: node
         class(node_t),pointer :: node_copy, nxt
         allocate(node_copy,source=node)
@@ -371,7 +374,7 @@ module m_linkedlist
         !!
         !! Do not give a function result which is `class(...),allocatable` directly to `node`, since gfortran 15.2
         !! does not deallocate it. Declare the result as `type(...)`, or assign it to a variable first.
-        class(list_t),intent(inout) :: self
+        class(node_list_t),intent(inout) :: self
         class(node_t),intent(in) :: node
         class(node_t),pointer :: node_copy, nxt
         allocate(node_copy,source=node)
@@ -382,8 +385,8 @@ module m_linkedlist
     subroutine list_t_extend(self, extend_list)
         !! move all nodes of `extend_list` to the tail of the list without copying them.
         !! `extend_list` becomes empty.
-        class(list_t),intent(inout) :: self
-        class(list_t),intent(inout) :: extend_list
+        class(node_list_t),intent(inout) :: self
+        class(node_list_t),intent(inout) :: extend_list
         if(extend_list%n_elements==0)then
             return
         endif
@@ -406,7 +409,7 @@ module m_linkedlist
 
     subroutine list_t_nullify(self)
         !! make the list empty without deallocating its nodes
-        class(list_t),intent(inout) :: self
+        class(node_list_t),intent(inout) :: self
         self%list_head_ => null()
         self%list_tail_ => null()
         self%current_node => null()
@@ -417,7 +420,7 @@ module m_linkedlist
     subroutine list_t_insert(self, loc, node)
         !! insert a copy of `node` before the node at `loc`, so that the copy is at `loc`.
         !! `loc` must be the position of an existing node. Use `push_back` to add a node to the tail.
-        class(list_t),intent(inout) :: self
+        class(node_list_t),intent(inout) :: self
         integer,intent(in) :: loc
         class(node_t),intent(in) :: node
         class(node_t),pointer :: node_ptr, node_copy
@@ -429,7 +432,7 @@ module m_linkedlist
 
     subroutine list_t_insert_after(self, loc, node)
         !! insert a copy of `node` after the node at `loc`, so that the copy is at `loc+1`.
-        class(list_t),intent(inout) :: self
+        class(node_list_t),intent(inout) :: self
         integer,intent(in) :: loc
         class(node_t),intent(in) :: node
         class(node_t),pointer :: node_ptr, node_copy, nxt
@@ -442,7 +445,7 @@ module m_linkedlist
 
     subroutine list_t_insert_current(self, node)
         !! insert a copy of `node` before the current node, which does not change.
-        class(list_t),intent(inout) :: self
+        class(node_list_t),intent(inout) :: self
         class(node_t),intent(in) :: node
         class(node_t),pointer :: node_ptr, node_copy
         node_ptr => list_t_current_node(self, "INSERT")
@@ -453,7 +456,7 @@ module m_linkedlist
 
     subroutine list_t_insert_after_current(self, node)
         !! insert a copy of `node` after the current node, which does not change.
-        class(list_t),intent(inout) :: self
+        class(node_list_t),intent(inout) :: self
         class(node_t),intent(in) :: node
         class(node_t),pointer :: node_ptr, node_copy, nxt
         node_ptr => list_t_current_node(self, "INSERT")
@@ -466,7 +469,7 @@ module m_linkedlist
     recursive subroutine list_t_erase_current(self)
         !! deallocate the current node. Then the current node is the next one. There is no current node if the tail
         !! was deallocated.
-        class(list_t),intent(inout) :: self
+        class(node_list_t),intent(inout) :: self
         class(node_t),pointer :: node_ptr
         node_ptr => list_t_current_node(self, "ERASE")
         if(.not.associated(node_ptr)) return
@@ -477,7 +480,7 @@ module m_linkedlist
 
     function list_t_current_node(self, name) result(node_ptr)
         !! pointer to the current node. Show a warning if there is no current node.
-        class(list_t),intent(in) :: self
+        class(node_list_t),intent(in) :: self
         character(len=*),intent(in) :: name !! name of the operation for the message
         class(node_t),pointer :: node_ptr
         node_ptr => self%current_node
@@ -487,7 +490,7 @@ module m_linkedlist
 
     function list_t_node_at(self, loc, name) result(node_ptr)
         !! find the node at `loc` from the nearer end. Show a warning if `loc` is out of range.
-        class(list_t),intent(in) :: self
+        class(node_list_t),intent(in) :: self
         integer,intent(in) :: loc
         character(len=*),intent(in) :: name !! name of the operation for the message
         class(node_t),pointer :: node_ptr
@@ -514,7 +517,7 @@ module m_linkedlist
     recursive subroutine list_t_clear(self)
         !! deallocate all nodes. The finalizer of a node may use this list, which is already empty, or
         !! call `clear` of another list.
-        class(list_t),intent(inout) :: self
+        class(node_list_t),intent(inout) :: self
         class(node_t),pointer :: node_ptr, node_ptr_nxt
         node_ptr => self%list_head_
         ! make the list empty first, so that a finalizer can not reach deallocated nodes
@@ -528,7 +531,7 @@ module m_linkedlist
 
     recursive subroutine list_t_remove_idx(self, loc)
         !! deallocate the node at `loc`. The finalizer of a node may call `erase` of another list.
-        class(list_t),intent(inout) :: self
+        class(node_list_t),intent(inout) :: self
         integer,intent(in) :: loc
         class(node_t),pointer :: node_ptr
         node_ptr => list_t_node_at(self, loc, "ERASE")
@@ -541,7 +544,7 @@ module m_linkedlist
         !! get a pointer to the node at `loc`. `node_ptr` is null if `loc` is out of range.
         !! This follows the links from the nearer end of the list. Use `head` and `next` to visit all nodes of a long
         !! list, since they are much faster.
-        class(list_t),intent(inout) :: self
+        class(node_list_t),intent(inout) :: self
         integer,intent(in) :: loc
         class(node_t),pointer,intent(inout) :: node_ptr
         node_ptr => list_t_node_at(self, loc, "GET")
@@ -552,7 +555,7 @@ module m_linkedlist
         !! If the node has a list as its component, the elements of the inner list are not copied but shared.
         !! Get a pointer to such a node instead.
         ! `recursive`, since the finalizer of the old value may call this for another list
-        class(list_t),intent(inout) :: self
+        class(node_list_t),intent(inout) :: self
         integer,intent(in) :: loc
         class(node_t),allocatable,intent(inout) :: node_allocatable
         class(node_t),pointer :: node_ptr
@@ -567,19 +570,19 @@ module m_linkedlist
 
     subroutine list_t_set_current_node_to_head(self)
         !! start an iteration from the head. There is no current node if the list is empty.
-        class(list_t),intent(inout) :: self
+        class(node_list_t),intent(inout) :: self
         self%current_node => self%list_head_
     end subroutine
 
     subroutine list_t_set_current_node_to_tail(self)
         !! start an iteration from the tail. There is no current node if the list is empty.
-        class(list_t),intent(inout) :: self
+        class(node_list_t),intent(inout) :: self
         self%current_node => self%list_tail_
     end subroutine
 
     subroutine list_t_next_node(self, status)
         !! move to the next node. After the tail, there is no current node.
-        class(list_t),intent(inout) :: self
+        class(node_list_t),intent(inout) :: self
         integer,intent(out),optional :: status !! 0 if there is a current node after the move, otherwise 1
         integer :: i_status
         if(.not.associated(self%current_node))then
@@ -600,7 +603,7 @@ module m_linkedlist
 
     subroutine list_t_before_node(self, status)
         !! move to the previous node. Before the head, there is no current node.
-        class(list_t),intent(inout) :: self
+        class(node_list_t),intent(inout) :: self
         integer,intent(out),optional :: status !! 0 if there is a current node after the move, otherwise 1
         integer :: i_status
         if(.not.associated(self%current_node))then
@@ -621,7 +624,7 @@ module m_linkedlist
 
     subroutine list_t_get_current_node_ptr(self, node_ptr)
         !! get a pointer to the current node. `node_ptr` is null if there is no current node.
-        class(list_t),intent(inout) :: self
+        class(node_list_t),intent(inout) :: self
         class(node_t),pointer,intent(inout) :: node_ptr
         node_ptr => self%current_node
     end subroutine
@@ -631,7 +634,7 @@ module m_linkedlist
         !! If the node has a list as its component, the elements of the inner list are not copied but shared.
         !! Get a pointer to such a node instead.
         ! `recursive`, since the finalizer of the old value may call this for another list
-        class(list_t),intent(inout) :: self
+        class(node_list_t),intent(inout) :: self
         class(node_t),allocatable,intent(inout) :: node_allocatable
         class(node_t),pointer :: node_ptr
         type(old_node_t),pointer :: old
@@ -646,7 +649,7 @@ module m_linkedlist
 
     logical function list_t_is_current_node_null(self)
         !! true if there is no current node, for example after the end of an iteration
-        class(list_t), intent(in) :: self
+        class(node_list_t), intent(in) :: self
         if(associated(self%current_node))then
             list_t_is_current_node_null = .false.
         else
@@ -656,7 +659,7 @@ module m_linkedlist
 
     subroutine list_t_get_pointers(self, nodes)
         !! make an array of pointers to all nodes, in the order from the head
-        class(list_t),intent(in) :: self
+        class(node_list_t),intent(in) :: self
         type(node_pointer_t),allocatable,intent(out) :: nodes(:)
         class(node_t),pointer :: node_ptr
         integer :: i
@@ -682,8 +685,8 @@ module m_linkedlist
         !! `comp` must not add nodes to this list or remove them. If it does, a warning is shown and the nodes are
         !! not sorted.
         ! `comp` is not the first argument, so that a call without the keyword is an error. `sort` of
-        ! `m_unlimited_polymorphic_linkedlist` takes a function with the opposite meaning without the keyword.
-        class(list_t),intent(inout),target :: self
+        ! `any_list_t` takes a function with the opposite meaning without the keyword.
+        class(node_list_t),intent(inout),target :: self
         class(*),intent(in),optional :: passdata !! additional data given to `comp`
         procedure(node_comp_func) :: comp !! function which has the `node_comp_func` interface
         type(node_pointer_t),allocatable :: nodes(:), work(:)
@@ -717,7 +720,7 @@ module m_linkedlist
     recursive subroutine sort_nodes(list, n_changes, nodes, work, comp, is_changed, passdata)
         !! sort an array of pointers by merge sort.
         !! It stops when `comp` changed the list, since the pointers may point to deallocated nodes.
-        class(list_t),intent(in),target :: list !! list which has the nodes
+        class(node_list_t),intent(in),target :: list !! list which has the nodes
         integer(int64),intent(in) :: n_changes !! `n_changes_` of the list before the sort
         type(node_pointer_t),intent(inout) :: nodes(:)
         type(node_pointer_t),intent(inout) :: work(:) !! work area, which needs a half size of `nodes`
@@ -768,11 +771,11 @@ module m_linkedlist
         !!
         !! `pred` must not add nodes to this list, remove them or sort the list. If it does, a warning is shown and
         !! `remove_if` deallocates no node.
-        class(list_t),intent(inout),target :: self
+        class(node_list_t),intent(inout),target :: self
         procedure(node_pred_func) :: pred !! function which has the `node_pred_func` interface
         class(*),intent(in),optional :: passdata !! additional data given to `pred`
         integer,intent(out),optional :: n_removed !! number of deallocated nodes
-        type(list_t) :: removed
+        type(node_list_t) :: removed
         logical,allocatable :: is_removed(:)
         class(node_t),pointer :: node_ptr, nxt
         integer(int64) :: n_changes, n_sorts
@@ -819,7 +822,7 @@ module m_linkedlist
         !! If `parallel` is true, `applyproc` is called by several threads at the same time. Use `critical` or
         !! `atomic` of OpenMP in it to change a variable other than `node` and local variables. Do not use
         !! procedures which move the current node of this list, such as `next`.
-        class(list_t),intent(inout),target :: self
+        class(node_list_t),intent(inout),target :: self
         procedure(node_apply_proc) :: applyproc !! procedure which has the `node_apply_proc` interface
         class(*),intent(in),optional :: passdata !! additional data given to `applyproc`
         logical,intent(in),optional :: parallel !! true to use OpenMP. The default is false
@@ -851,4 +854,18 @@ module m_linkedlist
         if(self%n_changes_/=n_changes) &
             write(self%warning_output_unit,'("APPLY WARNING :: the list was changed by `applyproc`")')
     end subroutine
+end module
+
+module m_linkedlist
+    !! deprecated: true
+    !!
+    !! old names of the types in `flinkedlist__node`. Use the module `flinkedlist` instead.
+    !!
+    !! `list_t` is `node_list_t`. It is not another type but only another name, so that a list can be passed between
+    !! programs which use the old name and the new name.
+    ! deprecated: delete this module in version 2.0, and rename this file to `flinkedlist__node.f90`. Until then the
+    ! file has the old name, since it may be compiled without fpm.
+    use flinkedlist__node, list_t => node_list_t
+    implicit none
+    public
 end module

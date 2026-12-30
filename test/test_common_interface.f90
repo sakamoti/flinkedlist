@@ -1,9 +1,9 @@
 module common_interface_nodes
-  !! the common operations with `m_linkedlist`
+  !! the common operations with `node_list_t`
   !!
   !! gfortran 15.2 can not pass internal procedures if AddressSanitizer is enabled, so that the procedures passed
   !! to the libraries are module procedures.
-  use m_linkedlist
+  use flinkedlist,only:node_list_t,node_t
   use iso_fortran_env,only:error_unit
   implicit none
   private
@@ -14,8 +14,8 @@ module common_interface_nodes
 
   contains
     subroutine test_nodes()
-      character(len=*),parameter :: name="m_linkedlist"
-      type(list_t) :: list,other,third
+      character(len=*),parameter :: name="node_list_t"
+      type(node_list_t) :: list,other,third
       class(node_t),pointer :: ptr,other_ptr
       class(node_t),allocatable :: copy
       integer :: i
@@ -101,8 +101,8 @@ module common_interface_nodes
 end module
 
 module common_interface_objects
-  !! the common operations with `m_unlimited_polymorphic_linkedlist`
-  use m_unlimited_polymorphic_linkedlist
+  !! the common operations with `any_list_t`
+  use flinkedlist,only:any_list_t,any_iterator_t
   use iso_fortran_env,only:error_unit
   implicit none
   private
@@ -110,9 +110,9 @@ module common_interface_objects
 
   contains
     subroutine test_objects()
-      character(len=*),parameter :: name="m_unlimited_polymorphic_linkedlist"
-      type(list_type),target :: list,other,third
-      type(node_operator_type) :: pos
+      character(len=*),parameter :: name="any_list_t"
+      type(any_list_t),target :: list,other,third
+      type(any_iterator_t) :: pos
       class(*),pointer :: ptr,other_ptr
       class(*),allocatable :: copy
       integer :: i
@@ -196,7 +196,7 @@ module common_interface_objects
 end module
 
 program test_common_interface
-  !! Both modules must have the same names for the same operations. Stops with a non-zero status on failure.
+  !! Both lists must have the same names for the same operations. Stops with a non-zero status on failure.
   use common_interface_nodes
   use common_interface_objects
   use iso_fortran_env,only:output_unit

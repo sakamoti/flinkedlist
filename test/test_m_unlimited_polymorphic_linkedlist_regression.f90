@@ -1,19 +1,19 @@
 module polymorphic_regression_types
-  !! types and procedures for the regression tests of `m_unlimited_polymorphic_linkedlist`
+  !! types and procedures for the regression tests of `any_list_t`
   !!
   !! gfortran 15.2 can not pass internal procedures if AddressSanitizer is enabled, so that
   !! the procedures passed to the library are here.
-  use m_unlimited_polymorphic_linkedlist
+  use flinkedlist
   implicit none
   public
 
-  type,extends(list_type) :: named_list_type
+  type,extends(any_list_t) :: named_list_type
     !! private names in the library must not collide with these names
     integer :: last_id=0
     integer :: n_removal=0
   end type
 
-  type,extends(node_operator_type) :: named_operator_type
+  type,extends(any_iterator_t) :: named_operator_type
     !! this only needs to be compiled
     integer :: copied=0
     integer :: pos_id=0
@@ -23,7 +23,7 @@ module polymorphic_regression_types
 
   type :: watcher_type
     !! the finalizer uses a list
-    type(list_type),pointer :: list=>null()
+    type(any_list_t),pointer :: list=>null()
     integer :: action=0
     contains
       final :: watcher_final
@@ -31,13 +31,13 @@ module polymorphic_regression_types
   integer,parameter :: action_none=0,action_count=1,action_delete_head=2,action_get_alloc=3,action_append=4
 
   type :: holder_type
-    type(list_type) :: list
+    type(any_list_t) :: list
     integer :: id=0
   end type
   integer :: n_elements=0
   integer :: n_compared=0
-  type(list_type),pointer :: sorted_list=>null() !! list which is changed by the function for `sort`
-  type(list_type),pointer :: applied_list=>null() !! list which is changed by the procedure for `apply`
+  type(any_list_t),pointer :: sorted_list=>null() !! list which is changed by the function for `sort`
+  type(any_list_t),pointer :: applied_list=>null() !! list which is changed by the procedure for `apply`
   integer :: applied_values(3)=0 !! first values given to the procedure for `apply`
   integer :: n_applied=0
   logical :: is_multithread=.false. !! TRUE if the procedure for `apply` was called by several threads
@@ -48,7 +48,7 @@ module polymorphic_regression_types
       class(*),intent(in),optional :: passdata
       integer,intent(in),optional :: fid
       select type(obj)
-      class is(list_type)
+      class is(any_list_t)
         write(fid,*)"list"
         call obj%showall(showproc=show_inner_list,fid=fid)
       class default
@@ -72,7 +72,7 @@ module polymorphic_regression_types
     logical function is_larger_with_inner_sort(one,two,passdata)
       class(*),intent(in) :: one,two
       class(*),intent(in),optional :: passdata
-      type(list_type) :: inner
+      type(any_list_t) :: inner
       call inner%append(1)
       call inner%append(2)
       call inner%sort(is_larger)
@@ -81,7 +81,7 @@ module polymorphic_regression_types
 
     recursive subroutine watcher_final(self)
       type(watcher_type),intent(inout) :: self
-      type(node_operator_type) :: node
+      type(any_iterator_t) :: node
       class(*),allocatable :: var
       select case(self%action)
       case(action_count)
@@ -132,7 +132,7 @@ module polymorphic_regression_types
       !! delete the head of the list which is being sorted at the third comparison
       class(*),intent(in) :: one,two
       class(*),intent(in),optional :: passdata
-      type(node_operator_type) :: node
+      type(any_iterator_t) :: node
       is_larger_with_delete=is_larger_with_count(one,two)
       if(n_compared/=3)return
       call node%init(sorted_list)
@@ -229,7 +229,7 @@ module polymorphic_regression_types
         obj=obj+val
       type is(character(len=*))
         obj=repeat("x",len(obj))
-      class is(list_type)
+      class is(any_list_t)
         call obj%append(0)
         call obj%apply(add_value,passdata=passdata)
       end select
@@ -255,7 +255,7 @@ module polymorphic_regression_types
       !! delete the tail of the list at the second element
       class(*),intent(inout) :: obj
       class(*),intent(in),optional :: passdata
-      type(node_operator_type) :: node
+      type(any_iterator_t) :: node
       call add_value(obj,passdata)
       if(n_applied/=2)return
       call node%init(applied_list)
@@ -300,9 +300,9 @@ module polymorphic_regression_types
 end module
 
 program test_m_unlimited_polymorphic_linkedlist_regression
-  !! Regression tests for `m_unlimited_polymorphic_linkedlist`.
+  !! Regression tests for `any_list_t`.
   !! Stops with a non-zero status on failure.
-  use m_unlimited_polymorphic_linkedlist
+  use flinkedlist
   use polymorphic_regression_types
   use iso_fortran_env
   implicit none
@@ -377,8 +377,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
   contains
     subroutine append_at_middle()
-      type(list_type),target :: list
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node
       call fill(list,[1,3])
       call node%init(list)
       call list%append(2,addloc=node)
@@ -390,8 +390,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine append_at_tail()
-      type(list_type),target :: list
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node
       call fill(list,[1,2])
       call node%init(list)
       call node%tail()
@@ -400,8 +400,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine delete_head_middle_tail()
-      type(list_type),target :: list
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node
       call fill(list,[1,2,3,4,5])
       call node%init(list)
       call list%delete(node)
@@ -416,8 +416,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine delete_only_element()
-      type(list_type),target :: list
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node
       call fill(list,[1])
       call node%init(list)
       call list%delete(node)
@@ -428,8 +428,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine operate_empty_list()
-      type(list_type),target :: list,copied
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list,copied
+      type(any_iterator_t) :: node
       call check(list,[integer ::],"empty list: init")
       call list%showall()
       copied=list
@@ -447,9 +447,9 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine use_listarray()
       !! elements of `listarray` are copies. they do not belong to the list
-      type(list_type),target :: list
-      type(node_operator_type),allocatable :: array(:)
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list
+      type(any_iterator_t),allocatable :: array(:)
+      type(any_iterator_t) :: node
       integer :: i
       call fill(list,[1,2,3])
       do i=1,2 ! the array is overwritten
@@ -482,8 +482,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine use_listarray_ptr()
       !! elements of `listarray_ptr` point the elements of the list
-      type(list_type),target :: list
-      type(node_operator_type),allocatable :: array(:)
+      type(any_list_t),target :: list
+      type(any_iterator_t),allocatable :: array(:)
       integer :: i
       call fill(list,[1,2,3,4])
       array=list%listarray_ptr()
@@ -503,7 +503,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine assign_list()
-      type(list_type),target :: list,other
+      type(any_list_t),target :: list,other
       call fill(list,[1,2,3])
       call fill(other,[7,8])
       list=list
@@ -515,9 +515,9 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine append_list_as_element()
-      type(list_type),target :: list,inner
-      type(node_operator_type) :: node
-      type(node_operator_type),allocatable :: array(:)
+      type(any_list_t),target :: list,inner
+      type(any_iterator_t) :: node
+      type(any_iterator_t),allocatable :: array(:)
       class(*),allocatable :: var
       call fill(inner,[1,2,3])
       call list%append(inner)
@@ -530,7 +530,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       call list%delall()
       call check(inner,[1,2,3],"nested list: original is kept after delall")
       select type(var)
-      type is(list_type)
+      type is(any_list_t)
         call check(var,[1,2,3],"nested list: get_alloc")
       class default
         call fail("nested list: type")
@@ -538,7 +538,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       deallocate(var)
       call array(2)%get_alloc(var)
       select type(var)
-      type is(list_type)
+      type is(any_list_t)
         call check(var,[1,2,3],"nested list: listarray")
       class default
         call fail("nested list: type of listarray")
@@ -546,8 +546,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine append_with_foreign_addloc()
-      type(list_type),target :: list,other
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list,other
+      type(any_iterator_t) :: node
       call fill(list,[1])
       call fill(other,[2])
       call node%init(other)
@@ -557,8 +557,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine move_after_deleting_tail()
-      type(list_type),target :: list
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node
       call fill(list,[1,2,3,4])
       call node%init(list)
       call node%tail()
@@ -580,8 +580,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine use_two_operators()
-      type(list_type),target :: list
-      type(node_operator_type) :: node,other
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node,other
       call fill(list,[1,2,3,4])
       call node%init(list)
       call other%init(list)
@@ -612,8 +612,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine get_alloc_repeatedly()
-      type(list_type),target :: list
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node
       class(*),allocatable :: var
       integer :: i
       call list%append("abc")
@@ -637,9 +637,9 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine append_empty_string()
       !! gfortran 15.2 can not copy an empty string by `allocate(..., source=)`
-      type(list_type),target :: list,copied
-      type(node_operator_type) :: node
-      type(node_operator_type),allocatable :: array(:)
+      type(any_list_t),target :: list,copied
+      type(any_iterator_t) :: node
+      type(any_iterator_t),allocatable :: array(:)
       class(*),allocatable :: var
       character(len=5) :: line
       line=" "
@@ -659,8 +659,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine append_to_empty_list_by_addloc()
-      type(list_type),target :: list,other
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list,other
+      type(any_iterator_t) :: node
       integer :: i
       call node%init(list)
       do i=1,3
@@ -681,18 +681,18 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine assign_extended_list()
       type(named_list_type) :: list,other
-      call fill(list%list_type,[1,2])
+      call fill(list%any_list_t,[1,2])
       list%last_id=7
       other=list
       if(other%last_id/=7)call fail("extended list: component")
       call list%delall()
-      call check(other%list_type,[1,2],"extended list: elements")
+      call check(other%any_list_t,[1,2],"extended list: elements")
     end subroutine
 
     subroutine use_operator_after_reinitialization()
       !! an operator must not point an element which was deallocated by `intent(out)`
-      type(list_type),target :: list
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node
       call fill(list,[1,2])
       call node%init(list)
       call refill(list,[3,4])
@@ -704,15 +704,15 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine refill(list,values)
-      type(list_type),intent(out) :: list
+      type(any_list_t),intent(out) :: list
       integer,intent(in) :: values(:)
       call fill(list,values)
     end subroutine
 
     subroutine move_copied_element_without_list()
       !! elements of `listarray` are available after the list is deallocated
-      type(list_type),allocatable,target :: list
-      type(node_operator_type),allocatable :: array(:)
+      type(any_list_t),allocatable,target :: list
+      type(any_iterator_t),allocatable :: array(:)
       allocate(list)
       call fill(list,[1,2])
       array=list%listarray()
@@ -726,7 +726,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine show_nested_list()
       !! `showproc` calls `showall`. This needs `-fcheck=all` to be detected
-      type(list_type),target :: list,inner
+      type(any_list_t),target :: list,inner
       call fill(inner,[1,2])
       call fill(list,[3,4])
       call list%append(inner)
@@ -735,7 +735,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     integer function count_lines(list)
       !! number of lines which `showall` writes
-      type(list_type),intent(in) :: list
+      type(any_list_t),intent(in) :: list
       character(len=80) :: line
       integer :: unit,istat
       open(newunit=unit,status="scratch",action="readwrite")
@@ -753,7 +753,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine sort_nested_list()
       !! the comparison function sorts another list. This needs `-fcheck=all` to be detected
-      type(list_type),target :: list
+      type(any_list_t),target :: list
       call fill(list,[2,3,1])
       call list%sort(is_larger_with_inner_sort)
       call check(list,[1,2,3],"sort: another list is sorted in the comparison")
@@ -761,9 +761,9 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine finalize_arrays()
       !! elements must be deallocated for each rank. This is detected as a memory leak
-      type(list_type) :: a1(2),a2(2,2),a3(1,1,2),a4(1,1,1,2),a5(1,1,1,1,2),a6(1,1,1,1,1,2),a7(1,1,1,1,1,1,2)
-      type(list_type) :: a15(1,1,1,1,1,1,1,1,1,1,1,1,1,1,2) ! this uses the procedures of all lower ranks
-      type(list_type),allocatable :: b2(:,:)
+      type(any_list_t) :: a1(2),a2(2,2),a3(1,1,2),a4(1,1,1,2),a5(1,1,1,1,2),a6(1,1,1,1,1,2),a7(1,1,1,1,1,1,2)
+      type(any_list_t) :: a15(1,1,1,1,1,1,1,1,1,1,1,1,1,1,2) ! this uses the procedures of all lower ranks
+      type(any_list_t),allocatable :: b2(:,:)
       allocate(b2(2,2))
       call a1(2)%append(1)
       call a2(1,2)%append(1)
@@ -781,7 +781,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine show_floating_points()
-      type(list_type) :: list
+      type(any_list_t) :: list
       call list%append(1.0_real32)
       call list%append(1.0_real64)
       call list%append((1.0_real32,2.0_real32))
@@ -790,8 +790,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine delete_by_operator_of_another_list()
-      type(list_type),target :: list,other
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list,other
+      type(any_iterator_t) :: node
       call fill(list,[1,2])
       call fill(other,[3,4])
       call node%init(other)
@@ -801,8 +801,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine delete_element_twice()
-      type(list_type),target :: list
-      type(node_operator_type) :: node,other
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node,other
       call fill(list,[1,2,3])
       call node%init(list)
       call other%init(list)
@@ -813,8 +813,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine move_from_deleted_element(is_tail)
       logical,intent(in) :: is_tail
-      type(list_type),target :: list
-      type(node_operator_type) :: node,other
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node,other
       call fill(list,[1,2,3])
       call node%init(list)
       call other%init(list)
@@ -829,16 +829,16 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine append_by_uninitialized_operator()
-      type(list_type),target :: list
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node
       call fill(list,[1])
       call list%append(2,addloc=node)
       call check(list,[1],"append: operator is not initialized")
     end subroutine
 
     subroutine append_by_copied_element()
-      type(list_type),target :: list
-      type(node_operator_type),allocatable :: array(:)
+      type(any_list_t),target :: list
+      type(any_iterator_t),allocatable :: array(:)
       call fill(list,[1])
       array=list%listarray()
       call list%delall()
@@ -847,15 +847,15 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine show_no_element()
-      type(list_type),target :: list
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node
       call node%init(list)
       call node%show()
     end subroutine
 
     subroutine move_after_deleting_only_element()
-      type(list_type),target :: list
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node
       call fill(list,[1])
       call node%init(list)
       call list%delete(node)
@@ -865,8 +865,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine reset_assigned_list()
-      type(list_type),target :: list,other
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list,other
+      type(any_iterator_t) :: node
       call fill(list,[1,2])
       other=list
       call node%init(other)
@@ -875,14 +875,14 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine reset(list)
-      type(list_type),intent(out) :: list
+      type(any_list_t),intent(out) :: list
       if(list%count()/=0)call fail("reset")
     end subroutine
 
     subroutine append_empty_ucs4_string()
       integer,parameter :: ucs4=selected_char_kind("ISO_10646")
-      type(list_type),target :: list
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node
       class(*),allocatable :: var
       character(kind=ucs4,len=3) :: line
       line=ucs4_"   "
@@ -893,7 +893,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine sort_lists_of_each_length()
-      type(list_type) :: list
+      type(any_list_t) :: list
       integer :: values(20),n,i,j,k,tmp,seed
       seed=1
       do n=0,size(values)
@@ -915,8 +915,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine sort_equal_elements()
-      type(list_type),target :: list
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node
       integer,parameter :: expected(5)=[2,2,1,1,1]
       integer :: i
       call fill(list,[31,12,33,14,25,16,32])
@@ -936,8 +936,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine sort_strings()
       !! each string must keep its length
-      type(list_type),target :: list
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node
       class(*),pointer :: ptr
       integer :: i
       call list%append("ccc")
@@ -961,7 +961,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine sort_long_list()
       !! the number of comparisons must not be proportional to the square of the number of elements
-      type(list_type) :: list
+      type(any_list_t) :: list
       integer,parameter :: n=1008 ! a prime number minus 1, so that the values are all different
       integer :: i
       call fill(list,[(mod(i*387,n+1),i=1,n)])
@@ -973,8 +973,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine sort_with_operator()
       !! an operator stays at the same position, and it still works after the sort
-      type(list_type),target :: list
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node
       call fill(list,[3,1,2])
       call node%init(list)
       call list%sort(is_larger)
@@ -985,7 +985,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine sort_with_change_of_list()
       !! the list must be kept if the function given to `sort` changes it
-      type(list_type),target :: list
+      type(any_list_t),target :: list
       call fill(list,[5,4,3,2,1])
       sorted_list=>list
       n_compared=0
@@ -1003,9 +1003,9 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine apply_to_elements()
       !! the elements are processed in the order from the head
-      type(list_type) :: list
+      type(any_list_t) :: list
       class(*),pointer :: ptr
-      type(node_operator_type) :: node
+      type(any_iterator_t) :: node
       n_applied=0
       call list%apply(add_value)
       if(n_applied/=0)call fail("apply: empty list")
@@ -1033,7 +1033,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     subroutine apply_in_parallel()
       !! each element must be processed once. This runs in parallel only if it is compiled with OpenMP
       !$ use omp_lib,only:omp_get_max_threads
-      type(list_type) :: list
+      type(any_list_t) :: list
       integer :: i,k
       integer,parameter :: sizes(4)=[0,1,20,5000]
       is_multithread=.false.
@@ -1052,9 +1052,9 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     subroutine apply_to_inner_lists()
       !! `apply` is called for inner lists in the procedure given to `apply`
       integer,parameter :: n_inner=200
-      type(list_type),target :: list
-      type(list_type) :: inner
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list
+      type(any_list_t) :: inner
+      type(any_iterator_t) :: node
       class(*),pointer :: ptr
       logical :: is_parallel
       integer :: i,j
@@ -1070,7 +1070,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
         do j=1,n_inner
           call node%get_ptr(ptr)
           select type(ptr)
-          type is(list_type)
+          type is(any_list_t)
             call check(ptr,[5,6,7,8],"apply: inner list")
           class default
             call fail("apply: type of an inner list")
@@ -1083,7 +1083,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine apply_with_change_of_list()
       !! the list must be kept if the procedure given to `apply` changes it
-      type(list_type),target :: list
+      type(any_list_t),target :: list
       call fill(list,[1,2,3,4])
       applied_list=>list
       n_applied=0
@@ -1099,8 +1099,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine insert_elements()
       !! the operator must stay at the same element
-      type(list_type),target :: list
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node
       call node%init(list)
       call list%insert(node,2) ! the list is empty
       call check(list,[2],"insert: empty list")
@@ -1130,8 +1130,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine insert_with_wrong_operator()
       !! an error is shown, and the list is not changed
-      type(list_type),target :: list,other
-      type(node_operator_type) :: node,node2,not_initialized
+      type(any_list_t),target :: list,other
+      type(any_iterator_t) :: node,node2,not_initialized
       call fill(list,[1,2,3])
       call fill(other,[4])
       call list%insert(not_initialized,9)
@@ -1152,8 +1152,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine use_operator_with_index()
       !! operators must stay at the same elements if the list is changed with an index
-      type(list_type),target :: list
-      type(node_operator_type) :: node,node2
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node,node2
       call fill(list,[1,2,3])
       call node%init(list)
       call node%next()
@@ -1173,8 +1173,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine get_alloc_with_index()
       !! the copy must be independent of the list. The old value may be the list which has the element
-      type(list_type),target :: inner
-      type(list_type) :: list
+      type(any_list_t),target :: inner
+      type(any_list_t) :: list
       class(*),allocatable :: res
       call list%push_back("")
       call list%push_back("text")
@@ -1209,19 +1209,19 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     subroutine get_from_itself(res)
       !! replace the list in `res` with its second element
       class(*),allocatable,target,intent(inout) :: res
-      type(list_type),pointer :: list
+      type(any_list_t),pointer :: list
       list=>null()
       select type(res)
-      type is(list_type)
+      type is(any_list_t)
         list=>res
       end select
       call list%get_alloc(2,res)
     end subroutine
 
     subroutine pop_elements()
-      type(list_type),target :: list
-      type(list_type) :: inner
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list
+      type(any_list_t) :: inner
+      type(any_iterator_t) :: node
       class(*),pointer :: ptr
       call fill(list,[1,2,3])
       call node%init(list)
@@ -1243,7 +1243,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       call list%push_back(inner)
       call list%pop_back(ptr)
       select type(ptr)
-      type is(list_type)
+      type is(any_list_t)
         call check(ptr,[5,6],"pop: inner list")
       class default
         call fail("pop: type of an inner list")
@@ -1275,8 +1275,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine remove_if_with_operators()
       !! operators which point to other elements must stay there
-      type(list_type),target :: list
-      type(node_operator_type) :: node,node2,node3
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node,node2,node3
       call fill(list,[2,4,5,6,7,8])
       call node%init(list)
       call node2%init(list)
@@ -1295,7 +1295,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine remove_if_with_change_of_list()
       !! no element must be deleted if the function changes the list
-      type(list_type),target :: list
+      type(any_list_t),target :: list
       integer :: i,n
       sorted_list=>list
       do i=1,4
@@ -1313,7 +1313,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine remove_if_with_sort_in_function()
       !! no element must be deleted if the function sorts the list, since the results belong to the old order
-      type(list_type),target :: list
+      type(any_list_t),target :: list
       integer :: i,n
       sorted_list=>list
       do i=1,4
@@ -1333,7 +1333,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine apply_with_sort_in_procedure()
       !! all elements must be processed once, even if the procedure sorts the list
-      type(list_type),target :: list
+      type(any_list_t),target :: list
       call fill(list,[41,12,33,24])
       applied_list=>list
       n_applied=0
@@ -1345,8 +1345,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine remove_if_with_finalizer()
       !! the finalizers of the deleted elements delete the head of the same list
-      type(list_type),target :: list
-      type(list_type) :: inner
+      type(any_list_t),target :: list
+      type(any_list_t) :: inner
       type(watcher_type) :: watcher
       call fill(inner,[1,2])
       call fill(list,[1,2,3])
@@ -1364,8 +1364,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine splice_lists()
-      type(list_type),target :: list,other,third
-      type(node_operator_type) :: node,node_other
+      type(any_list_t),target :: list,other,third
+      type(any_iterator_t) :: node,node_other
       call fill(list,[1,2])
       call fill(other,[3,4])
       call node%init(list)
@@ -1392,7 +1392,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine sort_with_comp()
       !! the order of equal elements must be kept. `comp` has the opposite meaning of `func`
-      type(list_type),target :: list
+      type(any_list_t),target :: list
       call fill(list,[21,12,31,11,22,15])
       call list%sort(comp=is_less_tens)
       call check(list,[12,11,15,21,22,31],"sort: comp")
@@ -1408,7 +1408,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine sort_with_passdata()
-      type(list_type),target :: list
+      type(any_list_t),target :: list
       call fill(list,[2,3,1])
       call list%sort(compare_by_passdata)
       call check(list,[1,2,3],"sort: without passdata")
@@ -1417,7 +1417,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine show_contents()
-      type(list_type),target :: list
+      type(any_list_t),target :: list
       ! the number is the index of the element, which is 1 for the head
       character(len=80),parameter :: expected(12)=[character(len=80) :: &
         " Item 1/12;   1", " Item 2/12;   2", " Item 3/12;   3", " Item 4/12;   4", &
@@ -1453,8 +1453,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine show_with_additional_data()
-      type(list_type),target :: list,inner
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list,inner
+      type(any_iterator_t) :: node
       character(len=80) :: line
       integer :: unit
       call list%append(inner) ! not an intrinsic type, so that showproc is called
@@ -1484,8 +1484,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end function
 
     subroutine delete_by_uninitialized_operator()
-      type(list_type),target :: list
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node
       call fill(list,[1])
       call list%delete(node)
       call check(list,[1],"delete: operator is not initialized")
@@ -1493,7 +1493,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine assign_element_to_whole_array()
       !! the right side is also one of the elements which are assigned
-      type(list_type) :: lists(3)
+      type(any_list_t) :: lists(3)
       integer :: i
       call fill(lists(1),[1])
       call fill(lists(2),[2,3])
@@ -1507,7 +1507,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine use_list_in_finalizer()
       !! the list must be empty when the finalizers of its elements are called by `delall`
-      type(list_type),target :: list
+      type(any_list_t),target :: list
       type(watcher_type) :: element
       call list%append(0)
       element%list=>list
@@ -1521,8 +1521,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine delete_next_element_in_finalizer()
-      type(list_type),target :: list
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list
+      type(any_iterator_t) :: node
       type(watcher_type) :: element
       call fill(list,[2,3])
       element%list=>list
@@ -1539,8 +1539,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine get_alloc_in_finalizer()
       !! the finalizer of the old value calls `get_alloc`, too. This needs `-fcheck=all` to be detected
-      type(list_type),target :: list,other
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list,other
+      type(any_iterator_t) :: node
       type(watcher_type) :: element
       class(*),allocatable :: var
       call fill(list,[1])
@@ -1563,15 +1563,15 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine get_alloc_from_list_in_same_variable()
       !! the variable for the result has the list which the operator points to
-      type(list_type),target :: list,inner
-      type(node_operator_type) :: node
+      type(any_list_t),target :: list,inner
+      type(any_iterator_t) :: node
       class(*),allocatable,target :: var
       call fill(inner,[7,8])
       call list%append(inner)
       call node%init(list)
       call node%get_alloc(var)
       select type(var)
-      class is(list_type)
+      class is(any_list_t)
         call node%init(var)
       class default
         call fail("get_alloc: list")
@@ -1595,7 +1595,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine get_alloc_from_holder_in_same_variable()
       !! the list which the operator points to is a component of the value which is replaced
-      type(node_operator_type) :: node
+      type(any_iterator_t) :: node
       class(*),allocatable,target :: var
       allocate(holder_type::var)
       select type(var)
@@ -1614,7 +1614,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine append_in_finalizer_during_assignment()
       !! the element which a finalizer appends to the left side must not be lost
-      type(list_type),target :: list,other
+      type(any_list_t),target :: list,other
       type(watcher_type) :: element
       call fill(other,[1,2])
       element%list=>list
@@ -1639,10 +1639,10 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       if(other%id/=5)call fail("holder: component")
       other%list=holder%list
       call check(other%list,[1,2],"holder: assignment of the component")
-      call fill(list%list_type,[1,2])
-      call fill(copied%list_type,[3])
-      copied%list_type=list%list_type
-      call check(copied%list_type,[1,2],"extended list: assignment of the parent")
+      call fill(list%any_list_t,[1,2])
+      call fill(copied%any_list_t,[3])
+      copied%any_list_t=list%any_list_t
+      call check(copied%any_list_t,[1,2],"extended list: assignment of the parent")
     end subroutine
 
     integer function length_of(var)
@@ -1656,14 +1656,14 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end function
 
     logical function is_null(node)
-      type(node_operator_type),intent(in) :: node
+      type(any_iterator_t),intent(in) :: node
       class(*),pointer :: ptr
       call node%get_ptr(ptr)
       is_null=.not.associated(ptr)
     end function
 
     subroutine set_value(node,val)
-      type(node_operator_type),intent(in) :: node
+      type(any_iterator_t),intent(in) :: node
       integer,intent(in) :: val
       class(*),pointer :: ptr
       call node%get_ptr(ptr)
@@ -1675,7 +1675,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine fill(list,values)
       !! `append` adds data to the head position, so that values are added in reverse order
-      type(list_type),intent(inout) :: list
+      type(any_list_t),intent(inout) :: list
       integer,intent(in) :: values(:)
       integer :: i
       do i=size(values),1,-1
@@ -1686,10 +1686,10 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     subroutine check(list,expected,label)
       !! check the number of elements and the values in both directions
       !! (`expected` must consist of distinct values, since `next` and `prev` stay at the end)
-      type(list_type),intent(in),target :: list
+      type(any_list_t),intent(in),target :: list
       integer,intent(in) :: expected(:)
       character(len=*),intent(in) :: label
-      type(node_operator_type) :: node
+      type(any_iterator_t) :: node
       class(*),pointer :: ptr
       integer :: i
       if(list%count()/=size(expected))call fail(label//" (number of elements)")
@@ -1712,7 +1712,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     integer function value_of(node)
       !! value of the element, or -huge(1) if it is not an integer
-      type(node_operator_type),intent(in) :: node
+      type(any_iterator_t),intent(in) :: node
       class(*),pointer :: ptr
       value_of=-huge(1)
       call node%get_ptr(ptr)

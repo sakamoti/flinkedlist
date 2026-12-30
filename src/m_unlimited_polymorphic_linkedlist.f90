@@ -1,17 +1,19 @@
-module m_unlimited_polymorphic_linkedlist
+module flinkedlist__any
+  !! list whose elements can be data of any type (`any_list_t`)
+  !!
+  !! Use the module `flinkedlist`, which has this module and `flinkedlist__node`.
   use iso_fortran_env
   implicit none
   private
   !-- subroutines
-  public obj_show        ! the routine showing `class(*)` data
+  public any_show        ! the routine showing `class(*)` data
   !-- function interfaces
-  public list_comp_func  ! function interface for `comp` of `sort`
-  public list_sort_func  ! function interface for `func` of `sort` (deprecated)
-  public list_pred_func  ! function interface for `remove_if`
-  public list_apply_proc ! subroutine interface for a procedure applied to each element
-  public obj_show_proc   ! function interface for print `class(*)` data object
+  public any_comp_func   ! function interface for `comp` of `sort`
+  public any_pred_func   ! function interface for `remove_if`
+  public any_apply_proc  ! subroutine interface for a procedure applied to each element
+  public any_show_proc   ! function interface for print `class(*)` data object
 
-  !-- reasons why `node_operator_type` points no element
+  !-- reasons why `any_iterator_t` points no element
   integer,parameter :: not_positioned = 0  ! initialized with an empty list
   integer,parameter :: past_the_end = 1    ! the last element was deleted
   integer,parameter :: element_removed = 2 ! the element was deleted by another operation
@@ -52,7 +54,7 @@ module m_unlimited_polymorphic_linkedlist
     class(*),allocatable :: val
   end type
 
-  type,public :: node_operator_type
+  type,public :: any_iterator_t
     !* operator which points to an element of a list
     ! 
     ! It must be initialized before use, so that it points to an element of a list.
@@ -69,7 +71,7 @@ module m_unlimited_polymorphic_linkedlist
     ! For a similar reason there is no finalizer: gfortran 15.2 finalizes the array which a function returned
     ! after it was deallocated)
     type(node)  ,pointer,private :: pos => null()  !! pointer to the element of the list
-    class(list_type),pointer,private :: parent=>null() !! pointer to the parent list
+    class(any_list_t),pointer,private :: parent=>null() !! pointer to the parent list
     class(*),allocatable,private :: op_copied_ !! copy of an element made by `listarray` (it does not belong to the list)
     integer(int64),private :: op_pos_id_=0       !! number of the element
     integer(int64),private :: op_list_version_=0 !! `list_version_` of the parent list when the element was checked last
@@ -85,11 +87,11 @@ module m_unlimited_polymorphic_linkedlist
       procedure,non_overridable,public :: get_alloc  => node_operator_type_getobj_alloc   !! get a copy of the element
   end type
 
-  type,public :: list_type
+  type,public :: any_list_t
     !! doubly linked list object
     !!
     !! @note
-    !! `list_type` can be an element (it is copied), but a type which has `list_type` as its component can not.
+    !! `any_list_t` can be an element (it is copied), but a type which has `any_list_t` as its component can not.
     !! The list in the component would be shared without being copied, and deallocated twice.
     !! For the same reason, a type whose finalizer deallocates its pointer component can not be an element.
     !!
@@ -99,7 +101,7 @@ module m_unlimited_polymorphic_linkedlist
     !! not have an empty string in a `class(*),allocatable` component. Use `character(:),allocatable` instead.
     !!
     !! @note
-    !! If a type has `list_type` as its component or extends `list_type`, call `clear` for the left side before
+    !! If a type has `any_list_t` as its component or extends `any_list_t`, call `clear` for the left side before
     !! an assignment of the type, or assign each component. Otherwise gfortran 15.2 deallocates the old elements
     !! twice. It also deallocates the elements of the original lists after `cshift`, `reshape`, `pack` or
     !! `spread` of an array of lists, and after an array constructor of a type which has a list.
@@ -110,7 +112,7 @@ module m_unlimited_polymorphic_linkedlist
     !! a `block` or a procedure inside the parallel region, since gfortran 15.2 does not initialize a `private` list.
     !!
     !! @note
-    !! If a function returns `list_type`, assign the result to a variable first (`b=f()`). gfortran 15.2 does not
+    !! If a function returns `any_list_t`, assign the result to a variable first (`b=f()`). gfortran 15.2 does not
     !! deallocate the elements of the result if the function is called in an expression or an array constructor.
     !!
     !! @note
@@ -123,7 +125,7 @@ module m_unlimited_polymorphic_linkedlist
     ! This is separate from `list_version_`, since the list can be sorted in the procedure given to `apply` or `sort`.
     integer(int64),private :: list_n_sorts_=0 !! number of times the elements were sorted
     contains
-      final :: list_final !! destructor of list_type
+      final :: list_final !! destructor of any_list_t
       ! `recursive` with `elemental` is a feature of Fortran 2018, so that there is a procedure for each rank
       final :: list_final1,list_final2,list_final3,list_final4,list_final5,list_final6,list_final7
       final :: list_final8,list_final9,list_final10,list_final11,list_final12,list_final13,list_final14,list_final15
@@ -197,7 +199,7 @@ module m_unlimited_polymorphic_linkedlist
   end type
 
   interface
-    function list_comp_func(one,two,passdata)result(is_less)
+    function any_comp_func(one,two,passdata)result(is_less)
       !! function interface to sort a list (`comp` of `sort`), like the comparison function of `std::list` of C++
       class(*),intent(in) :: one !! element 1 to compare
       class(*),intent(in) :: two !! element 2 to compare
@@ -208,24 +210,25 @@ module m_unlimited_polymorphic_linkedlist
       !! deprecated: true
       !!
       !! function interface to sort a list (`func` of `sort`). Its result has the opposite meaning
+      ! This is private. `m_unlimited_polymorphic_linkedlist` has the same interface for users
       class(*),intent(in) :: one !! element 1 to compare
       class(*),intent(in) :: two !! element 2 to compare
       class(*),intent(in),optional :: passdata !! additional data for the comparison
       logical :: is_swap !! TRUE if `two` should be before `one`. FALSE if they are equal, to keep their order
     end function
-    function list_pred_func(obj,passdata)result(is_removed)
+    function any_pred_func(obj,passdata)result(is_removed)
       !! function interface to choose the elements which `remove_if` deletes
       class(*),intent(in) :: obj !! data of an element
       class(*),intent(in),optional :: passdata !! used if additional data is needed
       logical :: is_removed !! TRUE to delete the element
     end function
-    subroutine list_apply_proc(obj,passdata)
+    subroutine any_apply_proc(obj,passdata)
       !! procedure which `apply` calls for each element
       class(*),intent(inout) :: obj !! element of a list. Its value can be changed, but its type can not
       class(*),intent(in),optional :: passdata !! used if additional data is needed
     end subroutine
-    subroutine obj_show_proc(obj,passdata,fid)
-      !! procedure to show a user defined type in `obj_show`
+    subroutine any_show_proc(obj,passdata,fid)
+      !! procedure to show a user defined type in `any_show`
       class(*),intent(in) :: obj !! object to show (element of a list)
       class(*),intent(in),optional :: passdata !! used if additional data is needed
       integer ,intent(in),optional :: fid !! file id
@@ -238,7 +241,7 @@ module m_unlimited_polymorphic_linkedlist
       !* return a number which is unique in the program
       !
       !  If each list counted from 0, a list reset by `intent(out)` etc. would use the same numbers again,
-      !  and `node_operator_type` could not detect that it points to a deallocated element.
+      !  and `any_iterator_t` could not detect that it points to a deallocated element.
       integer(int64) :: n
       !$omp atomic capture
       last_serial=last_serial+1
@@ -247,15 +250,15 @@ module m_unlimited_polymorphic_linkedlist
     end function
     !--------------------------------
     impure elemental subroutine node_operator_type_init(self,list)
-      class(node_operator_type),intent(inout) :: self
-      class(list_type),intent(in),target :: list
+      class(any_iterator_t),intent(inout) :: self
+      class(any_list_t),intent(in),target :: list
       self%parent=>list
       call self%head() ! `pos` is null if the list is empty
     end subroutine
     !--------------------------------
     impure elemental subroutine node_operator_type_head(self)
       !! move to the head of the list
-      class(node_operator_type),intent(inout) :: self !! node_operator_type
+      class(any_iterator_t),intent(inout) :: self !! any_iterator_t
       call node_operator_type_check_parent(self)
       if(allocated(self%op_copied_))deallocate(self%op_copied_)
       self%op_list_version_=self%parent%list_version_
@@ -266,7 +269,7 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     impure elemental subroutine node_operator_type_tail(self)
       !! move to the tail of the list
-      class(node_operator_type),intent(inout) :: self
+      class(any_iterator_t),intent(inout) :: self
       type(node),pointer :: inode
       if(allocated(self%op_copied_))return ! the parent list may no longer exist
       call node_operator_type_update(self)
@@ -278,7 +281,7 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     impure elemental subroutine node_operator_type_next(self)
       !! move to the next element. If there is no next element, the operator stays at the tail.
-      class(node_operator_type),intent(inout),target :: self
+      class(any_iterator_t),intent(inout),target :: self
       if(allocated(self%op_copied_))return ! the parent list may no longer exist
       call node_operator_type_update(self)
       if(.not.associated(self%pos))then
@@ -290,7 +293,7 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     impure elemental subroutine node_operator_type_previous(self)
       !! move to the previous element. If there is no previous element, the operator stays at the head.
-      class(node_operator_type),intent(inout),target :: self
+      class(any_iterator_t),intent(inout),target :: self
       if(allocated(self%op_copied_))return ! the parent list may no longer exist
       call node_operator_type_update(self)
       if(.not.associated(self%pos))then
@@ -307,7 +310,7 @@ module m_unlimited_polymorphic_linkedlist
       !  - the last element was deleted: move to the new tail.
       !  - the element was deleted by another operation: show an error and do nothing, since the position is unknown.
       !  .
-      class(node_operator_type),intent(inout) :: self
+      class(any_iterator_t),intent(inout) :: self
       select case(self%op_null_reason_)
       case(element_removed)
         write(error_unit,'("ERROR: the element was already deleted. call `head`, `tail` or `init`")')
@@ -320,7 +323,7 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     subroutine node_operator_type_move(self,to)
       !! move to the element `to` of the parent list
-      class(node_operator_type),intent(inout) :: self
+      class(any_iterator_t),intent(inout) :: self
       type(node),pointer,intent(in) :: to
       type(node),pointer :: inode
       inode=>to ! `to` may be a component of `self%pos`
@@ -332,7 +335,7 @@ module m_unlimited_polymorphic_linkedlist
       !* check whether the element still exists, if elements of the parent list were removed
       ! 
       !  If it does not exist, the operator points to nothing.
-      class(node_operator_type),intent(inout) :: self
+      class(any_iterator_t),intent(inout) :: self
       call node_operator_type_check_parent(self)
       if(self%op_list_version_==self%parent%list_version_)return
       if(associated(self%pos))then
@@ -348,7 +351,7 @@ module m_unlimited_polymorphic_linkedlist
       !! This routine returns a pointer to the element itself in the list,
       !! so that a change through the pointer is directly reflected in the list.
       !! `ptr` is null if there is no element.
-      class(node_operator_type),intent(in),target :: self !! operator
+      class(any_iterator_t),intent(in),target :: self !! operator
       class(*),pointer,intent(inout) :: ptr !! pointer to the unlimited polymorphic object
       type(node),pointer :: inode
       ptr=>null()
@@ -371,7 +374,7 @@ module m_unlimited_polymorphic_linkedlist
       !! `res` is newly allocated by this routine,
       !! so that a change of its value is not reflected in the list.
       !! `res` is not allocated if there is no element.
-      class(node_operator_type),intent(in),target :: self !! operator which points to an element of a list
+      class(any_iterator_t),intent(in),target :: self !! operator which points to an element of a list
       class(*),allocatable,intent(inout) :: res !! unlimited polymorphic object (copy of the element)
       class(*),pointer :: ptr
       type(old_value_type),pointer :: old
@@ -386,9 +389,9 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     impure elemental subroutine node_operator_type_check_parent(elpt)
       !! check whether the operator has a parent list. The program stops with an error if it does not.
-      class(node_operator_type),intent(in) :: elpt !! operator
+      class(any_iterator_t),intent(in) :: elpt !! operator
       if(.not.associated(elpt%parent))then
-        error stop "ERROR: node_operator_type is not initialized. call `init` first"
+        error stop "ERROR: any_iterator_t is not initialized. call `init` first"
       endif
     end subroutine
     !--------------------------------
@@ -402,14 +405,14 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     recursive subroutine node_show(mydata,showproc,passdata,fid)
       !! show the object which the operator points to
-      class(node_operator_type),intent(inout),target :: mydata !! operator
-      procedure(obj_show_proc),optional :: showproc !! procedure which has the `obj_show_proc` interface
+      class(any_iterator_t),intent(inout),target :: mydata !! operator
+      procedure(any_show_proc),optional :: showproc !! procedure which has the `any_show_proc` interface
       class(*),intent(in),optional :: passdata !! optional data used to show the object
       integer ,intent(in),optional :: fid !! file id
       class(*),pointer :: ptr
       call mydata%get_ptr(ptr)
       if(.not.associated(ptr))return
-      call obj_show(ptr,printobj=showproc,passdata=passdata,fid=fid)
+      call any_show(ptr,printobj=showproc,passdata=passdata,fid=fid)
     end subroutine
     !--------------------------------
     impure elemental subroutine list_delall(self)
@@ -417,13 +420,13 @@ module m_unlimited_polymorphic_linkedlist
       !
       !  Do not call this for another list in the finalizer of an element, since it would be a recursive call.
       !  A list becomes empty automatically when it is deallocated.
-      class(list_type),intent(inout) :: self
+      class(any_list_t),intent(inout) :: self
       call list_remove_all(self)
     end subroutine
     !--------------------------------
     recursive subroutine list_remove_all(self)
       !! deallocate all elements. If an element is a list, this is called again by the finalizer of the element
-      class(list_type),intent(inout) :: self
+      class(any_list_t),intent(inout) :: self
       type(node),pointer :: tmp,inode
       if(.not.associated(self%head))return
       inode=>self%head
@@ -438,14 +441,14 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final(self)
-      !! destructor of list_type
-      type(list_type),intent(inout) :: self
+      !! destructor of any_list_t
+      type(any_list_t),intent(inout) :: self
       call list_remove_all(self)
     end subroutine
     !--------------------------------
     recursive subroutine list_final1(self)
-      !! destructor of a rank 1 array of list_type
-      type(list_type),intent(inout) :: self(:)
+      !! destructor of a rank 1 array of any_list_t
+      type(any_list_t),intent(inout) :: self(:)
       integer :: i
       do i=1,size(self)
         call list_remove_all(self(i))
@@ -453,8 +456,8 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final2(self)
-      !! destructor of a rank 2 array of list_type
-      type(list_type),intent(inout) :: self(:,:)
+      !! destructor of a rank 2 array of any_list_t
+      type(any_list_t),intent(inout) :: self(:,:)
       integer :: i
       do i=1,size(self,2)
         call list_final1(self(:,i))
@@ -462,8 +465,8 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final3(self)
-      !! destructor of a rank 3 array of list_type
-      type(list_type),intent(inout) :: self(:,:,:)
+      !! destructor of a rank 3 array of any_list_t
+      type(any_list_t),intent(inout) :: self(:,:,:)
       integer :: i
       do i=1,size(self,3)
         call list_final2(self(:,:,i))
@@ -471,8 +474,8 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final4(self)
-      !! destructor of a rank 4 array of list_type
-      type(list_type),intent(inout) :: self(:,:,:,:)
+      !! destructor of a rank 4 array of any_list_t
+      type(any_list_t),intent(inout) :: self(:,:,:,:)
       integer :: i
       do i=1,size(self,4)
         call list_final3(self(:,:,:,i))
@@ -480,8 +483,8 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final5(self)
-      !! destructor of a rank 5 array of list_type
-      type(list_type),intent(inout) :: self(:,:,:,:,:)
+      !! destructor of a rank 5 array of any_list_t
+      type(any_list_t),intent(inout) :: self(:,:,:,:,:)
       integer :: i
       do i=1,size(self,5)
         call list_final4(self(:,:,:,:,i))
@@ -489,8 +492,8 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final6(self)
-      !! destructor of a rank 6 array of list_type
-      type(list_type),intent(inout) :: self(:,:,:,:,:,:)
+      !! destructor of a rank 6 array of any_list_t
+      type(any_list_t),intent(inout) :: self(:,:,:,:,:,:)
       integer :: i
       do i=1,size(self,6)
         call list_final5(self(:,:,:,:,:,i))
@@ -498,8 +501,8 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final7(self)
-      !! destructor of a rank 7 array of list_type
-      type(list_type),intent(inout) :: self(:,:,:,:,:,:,:)
+      !! destructor of a rank 7 array of any_list_t
+      type(any_list_t),intent(inout) :: self(:,:,:,:,:,:,:)
       integer :: i
       do i=1,size(self,7)
         call list_final6(self(:,:,:,:,:,:,i))
@@ -507,8 +510,8 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final8(self)
-      !! destructor of a rank 8 array of list_type
-      type(list_type),intent(inout) :: self(:,:,:,:,:,:,:,:)
+      !! destructor of a rank 8 array of any_list_t
+      type(any_list_t),intent(inout) :: self(:,:,:,:,:,:,:,:)
       integer :: i
       do i=1,size(self,8)
         call list_final7(self(:,:,:,:,:,:,:,i))
@@ -516,8 +519,8 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final9(self)
-      !! destructor of a rank 9 array of list_type
-      type(list_type),intent(inout) :: self(:,:,:,:,:,:,:,:,:)
+      !! destructor of a rank 9 array of any_list_t
+      type(any_list_t),intent(inout) :: self(:,:,:,:,:,:,:,:,:)
       integer :: i
       do i=1,size(self,9)
         call list_final8(self(:,:,:,:,:,:,:,:,i))
@@ -525,8 +528,8 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final10(self)
-      !! destructor of a rank 10 array of list_type
-      type(list_type),intent(inout) :: self(:,:,:,:,:,:,:,:,:,:)
+      !! destructor of a rank 10 array of any_list_t
+      type(any_list_t),intent(inout) :: self(:,:,:,:,:,:,:,:,:,:)
       integer :: i
       do i=1,size(self,10)
         call list_final9(self(:,:,:,:,:,:,:,:,:,i))
@@ -534,8 +537,8 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final11(self)
-      !! destructor of a rank 11 array of list_type
-      type(list_type),intent(inout) :: self(:,:,:,:,:,:,:,:,:,:,:)
+      !! destructor of a rank 11 array of any_list_t
+      type(any_list_t),intent(inout) :: self(:,:,:,:,:,:,:,:,:,:,:)
       integer :: i
       do i=1,size(self,11)
         call list_final10(self(:,:,:,:,:,:,:,:,:,:,i))
@@ -543,8 +546,8 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final12(self)
-      !! destructor of a rank 12 array of list_type
-      type(list_type),intent(inout) :: self(:,:,:,:,:,:,:,:,:,:,:,:)
+      !! destructor of a rank 12 array of any_list_t
+      type(any_list_t),intent(inout) :: self(:,:,:,:,:,:,:,:,:,:,:,:)
       integer :: i
       do i=1,size(self,12)
         call list_final11(self(:,:,:,:,:,:,:,:,:,:,:,i))
@@ -552,8 +555,8 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final13(self)
-      !! destructor of a rank 13 array of list_type
-      type(list_type),intent(inout) :: self(:,:,:,:,:,:,:,:,:,:,:,:,:)
+      !! destructor of a rank 13 array of any_list_t
+      type(any_list_t),intent(inout) :: self(:,:,:,:,:,:,:,:,:,:,:,:,:)
       integer :: i
       do i=1,size(self,13)
         call list_final12(self(:,:,:,:,:,:,:,:,:,:,:,:,i))
@@ -561,8 +564,8 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final14(self)
-      !! destructor of a rank 14 array of list_type
-      type(list_type),intent(inout) :: self(:,:,:,:,:,:,:,:,:,:,:,:,:,:)
+      !! destructor of a rank 14 array of any_list_t
+      type(any_list_t),intent(inout) :: self(:,:,:,:,:,:,:,:,:,:,:,:,:,:)
       integer :: i
       do i=1,size(self,14)
         call list_final13(self(:,:,:,:,:,:,:,:,:,:,:,:,:,i))
@@ -570,8 +573,8 @@ module m_unlimited_polymorphic_linkedlist
     end subroutine
     !--------------------------------
     recursive subroutine list_final15(self)
-      !! destructor of a rank 15 array of list_type
-      type(list_type),intent(inout) :: self(:,:,:,:,:,:,:,:,:,:,:,:,:,:,:)
+      !! destructor of a rank 15 array of any_list_t
+      type(any_list_t),intent(inout) :: self(:,:,:,:,:,:,:,:,:,:,:,:,:,:,:)
       integer :: i
       do i=1,size(self,15)
         call list_final14(self(:,:,:,:,:,:,:,:,:,:,:,:,:,:,i))
@@ -583,7 +586,7 @@ module m_unlimited_polymorphic_linkedlist
       !!
       !! Do not give a function result which is `class(...),allocatable` directly to `obj`, since gfortran 15.2 does
       !! not deallocate it. Assign it to a variable first. This is the same for the other procedures which add `obj`.
-      class(list_type),intent(inout) :: self  !! list
+      class(any_list_t),intent(inout) :: self  !! list
       class(*),intent(in) :: obj  !! data to add
       type(node),pointer :: add,bef
       call list_new_node(self,obj,add)
@@ -593,7 +596,7 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     subroutine list_push_back(self,obj)
       !! add a copy of `obj` to the tail of the list
-      class(list_type),intent(inout) :: self  !! list
+      class(any_list_t),intent(inout) :: self  !! list
       class(*),intent(in) :: obj  !! data to add
       type(node),pointer :: add,bef
       call list_new_node(self,obj,add)
@@ -606,8 +609,8 @@ module m_unlimited_polymorphic_linkedlist
       !!
       !! If `loc` points to nothing since the tail was deleted by it, `obj` is added to the tail.
       !! If the list is empty, `obj` is added even if `loc` points to no element.
-      class(list_type),intent(inout),target :: self  !! list
-      class(node_operator_type),intent(inout) :: loc !! position in this list
+      class(any_list_t),intent(inout),target :: self  !! list
+      class(any_iterator_t),intent(inout) :: loc !! position in this list
       class(*),intent(in) :: obj  !! data to add
       call list_insert_at(self,loc,obj,.false.)
     end subroutine
@@ -616,8 +619,8 @@ module m_unlimited_polymorphic_linkedlist
       !! add a copy of `obj` after the element which `loc` points to. `loc` stays at the same element
       !!
       !! If the list is empty, `obj` is added even if `loc` points to no element.
-      class(list_type),intent(inout),target :: self  !! list
-      class(node_operator_type),intent(inout) :: loc !! position in this list
+      class(any_list_t),intent(inout),target :: self  !! list
+      class(any_iterator_t),intent(inout) :: loc !! position in this list
       class(*),intent(in) :: obj  !! data to add
       call list_insert_at(self,loc,obj,.true.)
     end subroutine
@@ -626,7 +629,7 @@ module m_unlimited_polymorphic_linkedlist
       !! add a copy of `obj` before the element at the index `loc`, so that the copy is at `loc`
       !!
       !! `loc` must be the index of an existing element. Use `push_back` to add an element to the tail.
-      class(list_type),intent(inout) :: self  !! list
+      class(any_list_t),intent(inout) :: self  !! list
       integer,intent(in) :: loc !! index, which is 1 for the head
       class(*),intent(in) :: obj  !! data to add
       type(node),pointer :: inode,add,bef
@@ -639,7 +642,7 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     subroutine list_insert_after_index(self,loc,obj)
       !! add a copy of `obj` after the element at the index `loc`, so that the copy is at `loc+1`
-      class(list_type),intent(inout) :: self  !! list
+      class(any_list_t),intent(inout) :: self  !! list
       integer,intent(in) :: loc !! index, which is 1 for the head
       class(*),intent(in) :: obj  !! data to add
       type(node),pointer :: inode,add
@@ -651,7 +654,7 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     recursive subroutine list_erase_index(self,loc)
       !! delete the element at the index `loc`. Operators which point to other elements stay there
-      class(list_type),intent(inout) :: self  !! list
+      class(any_list_t),intent(inout) :: self  !! list
       integer,intent(in) :: loc !! index, which is 1 for the head
       type(node),pointer :: inode
       inode=>list_node_at(self,loc,"erase")
@@ -666,7 +669,7 @@ module m_unlimited_polymorphic_linkedlist
       !!
       !! This follows the links from the nearer end of the list. Use an operator to visit all elements of a long
       !! list, since it is much faster.
-      class(list_type),intent(in) :: self  !! list
+      class(any_list_t),intent(in) :: self  !! list
       integer,intent(in) :: loc !! index, which is 1 for the head
       class(*),pointer,intent(inout) :: ptr !! pointer to the element in the list
       type(node),pointer :: inode
@@ -677,7 +680,7 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     recursive subroutine list_get_alloc(self,loc,res)
       !! get a copy of the element at the index `loc`. `res` is not allocated if `loc` is out of range
-      class(list_type),intent(in) :: self  !! list
+      class(any_list_t),intent(in) :: self  !! list
       integer,intent(in) :: loc !! index, which is 1 for the head
       class(*),allocatable,intent(inout) :: res !! copy of the element
       type(node),pointer :: inode
@@ -692,7 +695,7 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     function list_node_at(self,loc,name)result(inode)
       !! find the element at the index `loc` from the nearer end. Show an error if `loc` is out of range
-      class(list_type),intent(in) :: self
+      class(any_list_t),intent(in) :: self
       integer,intent(in) :: loc
       character(len=*),intent(in) :: name !! name of the procedure for the message
       type(node),pointer :: inode
@@ -721,11 +724,11 @@ module m_unlimited_polymorphic_linkedlist
       !!
       !! add a copy of `obj` to the head of the list, or after the element which `addloc` points to
       !!
-      !! This name is not used any more, since `append` of `m_linkedlist` adds a node to the tail. Use `push_front`, or
+      !! This name is not used any more, since `append` of `node_list_t` adds a node to the tail. Use `push_front`, or
       !! `insert_after` instead of `addloc`.
-      class(list_type),intent(inout),target :: self  !! list
+      class(any_list_t),intent(inout),target :: self  !! list
       class(*),intent(in) :: obj  !! data to append
-      type(node_operator_type),intent(inout),optional :: addloc !! `obj` is added after this element
+      type(any_iterator_t),intent(inout),optional :: addloc !! `obj` is added after this element
       if(present(addloc))then
         call list_insert_at(self,addloc,obj,.true.)
       else
@@ -735,8 +738,8 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     subroutine list_insert_at(self,loc,obj,is_after)
       !! add a copy of `obj` after or before the element which `loc` points to
-      class(list_type),intent(inout),target :: self
-      class(node_operator_type),intent(inout) :: loc
+      class(any_list_t),intent(inout),target :: self
+      class(any_iterator_t),intent(inout) :: loc
       class(*),intent(in) :: obj
       logical,intent(in) :: is_after !! TRUE to add `obj` after the element
       type(node),pointer :: add,bef
@@ -775,7 +778,7 @@ module m_unlimited_polymorphic_linkedlist
     subroutine list_pop_front(self,ptr)
       !! take the first element out of the list. `ptr` is null if the list is empty.
       !! The data must be deallocated by the caller (`deallocate(ptr)`).
-      class(list_type),intent(inout) :: self  !! list
+      class(any_list_t),intent(inout) :: self  !! list
       class(*),pointer,intent(out) :: ptr !! pointer to the data, which does not belong to the list any more
       type(node),pointer :: inode
       inode=>self%head
@@ -785,7 +788,7 @@ module m_unlimited_polymorphic_linkedlist
     subroutine list_pop_back(self,ptr)
       !! take the last element out of the list. `ptr` is null if the list is empty.
       !! The data must be deallocated by the caller (`deallocate(ptr)`).
-      class(list_type),intent(inout) :: self  !! list
+      class(any_list_t),intent(inout) :: self  !! list
       class(*),pointer,intent(out) :: ptr !! pointer to the data, which does not belong to the list any more
       type(node),pointer :: inode
       inode=>self%list_tail_
@@ -795,7 +798,7 @@ module m_unlimited_polymorphic_linkedlist
     subroutine list_take_out(self,inode,ptr)
       !! detach an element from the list, and return its data without deallocating it
       ! Do not give a component of the list such as `self%head` to `inode`, since it is changed here.
-      class(list_type),intent(inout) :: self
+      class(any_list_t),intent(inout) :: self
       type(node),pointer,intent(inout) :: inode
       class(*),pointer,intent(out) :: ptr
       ptr=>null()
@@ -810,8 +813,8 @@ module m_unlimited_polymorphic_linkedlist
       !! move all elements of `other` to the tail of the list without copying them. `other` becomes empty.
       !!
       !! Operators which point to elements of `other` point to nothing after that.
-      class(list_type),intent(inout) :: self  !! list
-      class(list_type),intent(inout) :: other !! list which gives its elements
+      class(any_list_t),intent(inout) :: self  !! list
+      class(any_list_t),intent(inout) :: other !! list which gives its elements
       if(.not.associated(other%head))return
       if(associated(self%head,other%head))then
         write(error_unit,'("ERROR: the elements of a list can not be moved to the list itself")')
@@ -833,7 +836,7 @@ module m_unlimited_polymorphic_linkedlist
     subroutine list_link(self,add,bef)
       !! put an element which is not in a list next to `bef`, or at the head if `bef` is null
       ! Do not give a component of the list such as `self%head` to `bef`, since it is changed here.
-      class(list_type),intent(inout) :: self
+      class(any_list_t),intent(inout) :: self
       type(node),pointer,intent(in) :: add
       type(node),pointer,intent(in) :: bef
       type(node),pointer :: nxt
@@ -856,7 +859,7 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     subroutine list_unlink(self,inode)
       !! take an element out of the list without deallocating it
-      class(list_type),intent(inout) :: self
+      class(any_list_t),intent(inout) :: self
       type(node),pointer,intent(in) :: inode
       if(associated(inode%bef))then
         inode%bef%nxt=>inode%nxt
@@ -877,7 +880,7 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     subroutine list_nullify(self)
       !! initialize the list without deallocating its elements
-      class(list_type),intent(inout) :: self
+      class(any_list_t),intent(inout) :: self
       self%head=>null()
       self%list_tail_=>null()
       self%num=0
@@ -886,7 +889,7 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     recursive subroutine list_new_node(self,obj,add)
       !! make a node which has a copy of `obj`. it is not linked to the list yet
-      class(list_type),intent(inout) :: self
+      class(any_list_t),intent(inout) :: self
       class(*),intent(in) :: obj
       type(node),pointer,intent(out) :: add
       allocate(node::add)
@@ -954,9 +957,9 @@ module m_unlimited_polymorphic_linkedlist
       class(*),intent(inout) :: copied
       class(*),intent(in) :: original
       select type(copied)
-      class is(list_type)
+      class is(any_list_t)
         select type(original)
-        class is(list_type)
+        class is(any_list_t)
           call list_nullify(copied)
           call list_copy_elements(copied,original)
         end select
@@ -965,8 +968,8 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     recursive subroutine list_copy_elements(left,right)
       !! add copies of all elements of `right` to the empty list `left` in the same order
-      class(list_type),intent(inout) :: left
-      class(list_type),intent(in) :: right
+      class(any_list_t),intent(inout) :: left
+      class(any_list_t),intent(in) :: right
       type(node),pointer :: inode,add,last
       last=>null()
       inode=>right%head
@@ -980,7 +983,7 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     function list_find_node(self,id)result(inode)
       !! find the element whose number is `id`. The result is null if it does not exist
-      class(list_type),intent(in) :: self
+      class(any_list_t),intent(in) :: self
       integer(int64),intent(in) :: id
       type(node),pointer :: inode
       inode=>self%head
@@ -992,11 +995,11 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     recursive subroutine list_showall(self,showproc,passdata,fid)
       !! show all elements of the list with their indexes. The index is 1 for the head
-      class(list_type),intent(in),target :: self !! list
-      procedure(obj_show_proc),optional :: showproc !! routine to show user defined types
+      class(any_list_t),intent(in),target :: self !! list
+      procedure(any_show_proc),optional :: showproc !! routine to show user defined types
       class(*),intent(in),optional :: passdata !! additional data used to show elements
       integer,intent(in),optional :: fid !! file id
-      type(node_operator_type) :: ipt
+      type(any_iterator_t) :: ipt
       integer :: i,fileid
       if(present(fid))then
         fileid=fid
@@ -1017,8 +1020,8 @@ module m_unlimited_polymorphic_linkedlist
       !
       ! The element which `delnode` points to is deleted from the list.
       ! Then `delnode` moves to the next element. If the tail was deleted, it is null, and next/prev move it to the new tail.
-      class(list_type),intent(inout),target :: self !! list
-      class(node_operator_type),intent(inout) :: delnode !! operator which points to the element to delete
+      class(any_list_t),intent(inout),target :: self !! list
+      class(any_iterator_t),intent(inout) :: delnode !! operator which points to the element to delete
       type(node),pointer :: nxt,deleted
       ! check the element
       if(allocated(delnode%op_copied_))then
@@ -1061,7 +1064,7 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     pure elemental function list_count_node(self)result(n)
       !! return the number of elements in the list
-      class(list_type),intent(in) :: self !! list
+      class(any_list_t),intent(in) :: self !! list
       integer :: n
       n=self%num
     end function
@@ -1069,10 +1072,10 @@ module m_unlimited_polymorphic_linkedlist
     impure elemental subroutine list_copy(left,right)
       !! copy a list (memory is newly allocated)
       ! not `recursive`, since `recursive` with `elemental` is a feature of Fortran 2018
-      class(list_type),intent(inout) :: left !! left side of the assignment
-      type(list_type),intent(in) :: right !! right side of the assignment
+      class(any_list_t),intent(inout) :: left !! left side of the assignment
+      type(any_list_t),intent(in) :: right !! right side of the assignment
         !! If this is `class`, components added in an extended type are not copied by an assignment of the type
-      type(list_type) :: copied
+      type(any_list_t) :: copied
       type(node),pointer :: old
       ! If `left` is a component or the parent of another type, gfortran 15.2 finalizes a copy of `left` before
       ! this is called, so that `left%head` points to deallocated elements. It can not be detected here.
@@ -1110,12 +1113,13 @@ module m_unlimited_polymorphic_linkedlist
       !!
       !! The function must not add elements to this list or delete them. If it does, an error is shown and the
       !! elements are not sorted.
-      class(list_type),intent(inout),target :: self
-      procedure(list_sort_func),optional :: func !! **deprecated**. function which has the `list_sort_func` interface
+      class(any_list_t),intent(inout),target :: self
+      procedure(list_sort_func),optional :: func !! **deprecated**. function which has the interface
+        !! `list_sort_func` of `m_unlimited_polymorphic_linkedlist`
       class(*),intent(in),optional :: passdata !! additional parameter
-      procedure(list_comp_func),optional :: comp !! function which has the `list_comp_func` interface
+      procedure(any_comp_func),optional :: comp !! function which has the `any_comp_func` interface
         ! It is optional only for the deprecated `func`. Without `func`, the arguments are the same as those of
-        ! `sort` of `m_linkedlist`, `(self,passdata,comp)`. Keep `comp` after `passdata`, so that an old call
+        ! `sort` of `node_list_t`, `(self,passdata,comp)`. Keep `comp` after `passdata`, so that an old call
         ! `list%sort(func)` is an error and does not sort the list in the opposite order.
       type(obj_pointer_type),allocatable :: objs(:),work(:)
       type(node),pointer :: inode
@@ -1155,7 +1159,7 @@ module m_unlimited_polymorphic_linkedlist
       !* sort an array of pointers by merge sort
       !
       !  It stops when `func` changed the list, since the pointers may point to deallocated data.
-      class(list_type),intent(in),target :: list !! list which has the data
+      class(any_list_t),intent(in),target :: list !! list which has the data
       integer,intent(in) :: num !! number of elements in the list before the sort
       integer(int64),intent(in) :: version !! `list_version_` before the sort
       type(obj_pointer_type),intent(inout) :: objs(:)
@@ -1210,7 +1214,7 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     subroutine list_get_objects(self,objs)
       !! make an array of pointers to the data of all elements, in the order from the head
-      class(list_type),intent(in) :: self
+      class(any_list_t),intent(in) :: self
       type(obj_pointer_type),allocatable,intent(out) :: objs(:)
       type(node),pointer :: inode
       integer :: i
@@ -1229,11 +1233,11 @@ module m_unlimited_polymorphic_linkedlist
       !!
       !! `pred` must not add elements to this list, delete them or sort the list. If it does, an error is shown and
       !! `remove_if` deletes no element.
-      class(list_type),intent(inout),target :: self
-      procedure(list_pred_func) :: pred !! function which has the `list_pred_func` interface
+      class(any_list_t),intent(inout),target :: self
+      procedure(any_pred_func) :: pred !! function which has the `any_pred_func` interface
       class(*),intent(in),optional :: passdata !! additional data given to `pred`
       integer,intent(out),optional :: n_removed !! number of deleted elements
-      type(list_type) :: removed
+      type(any_list_t) :: removed
       logical,allocatable :: is_removed(:)
       type(node),pointer :: inode,nxt,bef
       integer(int64) :: version,n_sorts
@@ -1282,8 +1286,8 @@ module m_unlimited_polymorphic_linkedlist
       !!
       !! If `parallel` is TRUE, `applyproc` is called by several threads at the same time. Use `critical` or
       !! `atomic` of OpenMP in it to change a variable other than `obj` and local variables.
-      class(list_type),intent(inout),target :: self
-      procedure(list_apply_proc) :: applyproc !! procedure which has the `list_apply_proc` interface
+      class(any_list_t),intent(inout),target :: self
+      procedure(any_apply_proc) :: applyproc !! procedure which has the `any_apply_proc` interface
       class(*),intent(in),optional :: passdata !! additional data given to `applyproc`
       logical,intent(in),optional :: parallel !! TRUE to use OpenMP. The default is FALSE
       type(obj_pointer_type),allocatable :: objs(:)
@@ -1320,8 +1324,8 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     function list_elem_pointer_array_ptr(self)result(res)
       !! make an array of operators which point to the elements in the list
-      class(list_type),intent(in),target :: self
-      type(node_operator_type),dimension(:),allocatable :: res !! operators in the order from the head
+      class(any_list_t),intent(in),target :: self
+      type(any_iterator_t),dimension(:),allocatable :: res !! operators in the order from the head
       type(node),pointer :: i_ptr
       integer :: i
       allocate(res(self%num))
@@ -1335,8 +1339,8 @@ module m_unlimited_polymorphic_linkedlist
     !--------------------------------
     function list_elem_pointer_array(self)result(res)
       !! make an array of operators which have copies of the elements
-      class(list_type),intent(in),target :: self
-      type(node_operator_type),dimension(:),allocatable :: res !! operators in the order from the head
+      class(any_list_t),intent(in),target :: self
+      type(any_iterator_t),dimension(:),allocatable :: res !! operators in the order from the head
       type(node),pointer :: i_ptr
       integer :: i
       allocate(res(self%num))
@@ -1349,11 +1353,11 @@ module m_unlimited_polymorphic_linkedlist
       end do
     end function
     !--------------------------------
-    recursive subroutine obj_show(obj,printobj,passdata,fid)
+    recursive subroutine any_show(obj,printobj,passdata,fid)
       !! show an unlimited polymorphic object
       class(*),intent(in)::obj !! element
-      procedure(obj_show_proc),optional::printobj
-        !! procedure to show user defined types, which has the `obj_show_proc` interface
+      procedure(any_show_proc),optional::printobj
+        !! procedure to show user defined types, which has the `any_show_proc` interface
       class(*),intent(in),optional :: passdata !! additional data used in `printobj`
       integer ,intent(in),optional :: fid !! file id
       integer :: fileid
@@ -1426,4 +1430,37 @@ module m_unlimited_polymorphic_linkedlist
       end select
       is_shown=.false.
     end subroutine
+end module
+
+module m_unlimited_polymorphic_linkedlist
+  !! deprecated: true
+  !!
+  !! old names of the types and procedures in `flinkedlist__any`. Use the module `flinkedlist` instead.
+  !!
+  !! `list_type` is `any_list_t`, and `node_operator_type` is `any_iterator_t`. They are not other types but only other
+  !! names, so that a list can be passed between programs which use the old names and the new names.
+  ! deprecated: delete this module in version 2.0, and rename this file to `flinkedlist__any.f90`. Until then the file
+  ! has the old name, since it may be compiled without fpm.
+  use flinkedlist__any, &
+    list_type => any_list_t, &
+    node_operator_type => any_iterator_t, &
+    list_comp_func => any_comp_func, &
+    list_pred_func => any_pred_func, &
+    list_apply_proc => any_apply_proc, &
+    obj_show => any_show, &
+    obj_show_proc => any_show_proc
+  implicit none
+  public
+
+  abstract interface
+    function list_sort_func(one,two,passdata)result(is_swap)
+      !! deprecated: true
+      !!
+      !! function interface to sort a list (`func` of `sort`). Its result has the opposite meaning of `list_comp_func`
+      class(*),intent(in) :: one !! element 1 to compare
+      class(*),intent(in) :: two !! element 2 to compare
+      class(*),intent(in),optional :: passdata !! additional data for the comparison
+      logical :: is_swap !! TRUE if `two` should be before `one`. FALSE if they are equal, to keep their order
+    end function
+  end interface
 end module

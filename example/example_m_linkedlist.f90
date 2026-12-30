@@ -1,10 +1,10 @@
 program main
-    use m_linkedlist
+    use flinkedlist
     use mynode
     use iso_fortran_env
     implicit none
     integer :: i
-    type(list_t) :: list, other_list
+    type(node_list_t) :: list, other_list
     double precision :: ts, te
     class(node_t), allocatable, target ::  node_copied
     class(node_t), pointer ::  node_ptr
@@ -65,7 +65,7 @@ program main
     write(output_unit,*) "After clearing list, Entries number in the list is:",list%size()
   contains
     subroutine show_with_ptr_head_to_tail(self)
-      class(list_t),intent(inout) :: self
+      class(node_list_t),intent(inout) :: self
       write(output_unit,*) "!--- show list elements (head to tail)---"
       call self%head()
       i=1
@@ -77,7 +77,7 @@ program main
       end do
     end subroutine
     subroutine show_with_ptr_tail_to_head(self)
-      class(list_t),intent(inout) :: self
+      class(node_list_t),intent(inout) :: self
       write(output_unit,*) "!--- show list elements (tail to head)---"
       call self%tail()
       i=self%size()

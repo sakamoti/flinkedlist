@@ -21,6 +21,23 @@ use flinkedlist, only: any_list_t, any_iterator_t ! list of any data, and its op
 use flinkedlist, only: node_list_t, node_t        ! list of your types which extend `node_t`
 ```
 
+## List or array
+A list is not a faster array. If all elements have the same type, and you mostly add them to the end and read them, use an allocatable array. Double its size when it is full, since `a = [a, x]` copies all elements every time.
+
+| Nanoseconds per element | integer array | `any_list_t` | `node_list_t` |
+|---|---|---|---|
+| add 1,000,000 integers to the end | 1 | 36 | 44 |
+| read all of them in order | 0.4 | 9 | 5 |
+
+A list is useful in the following cases.
+
+- You want to keep data of different types together.
+- You add or delete elements at a place which you already point to, while you visit the elements. The other elements are not moved, and pointers to them are still available. It is much faster if the elements are large: to insert an element of 8,000 bytes in the middle of 20,000 elements took 0.004 ms with `any_list_t`, and 7.6 ms with an array.
+
+An index of a list is slow, since the links are followed. It took about 0.02 ms to get an element of a list of 20,000 elements by a random index, and an array needs only some nanoseconds.
+
+(gfortran 15.2 with `-O2`, Ryzen 5 2600)
+
 ## Which list to use
 The two lists differ in where the links to the neighboring elements are stored.
 

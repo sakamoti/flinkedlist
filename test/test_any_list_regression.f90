@@ -28,7 +28,7 @@ module polymorphic_regression_types
     contains
       final :: watcher_final
   end type
-  integer,parameter :: action_none=0,action_count=1,action_delete_head=2,action_get_alloc=3,action_append=4
+  integer,parameter :: action_none=0,action_count=1,action_delete_head=2,action_get_alloc=3,action_add=4
 
   type :: holder_type
     type(any_list_t) :: list
@@ -56,27 +56,27 @@ module polymorphic_regression_types
       end select
     end subroutine
 
-    logical function is_larger(one,two,passdata)
+    logical function is_less(one,two,passdata)
       class(*),intent(in) :: one,two
       class(*),intent(in),optional :: passdata
-      is_larger=.false.
+      is_less=.false.
       select type(one)
       type is(integer)
         select type(two)
         type is(integer)
-          is_larger=one>two
+          is_less=one<two
         end select
       end select
     end function
 
-    logical function is_larger_with_inner_sort(one,two,passdata)
+    logical function is_less_with_inner_sort(one,two,passdata)
       class(*),intent(in) :: one,two
       class(*),intent(in),optional :: passdata
       type(any_list_t) :: inner
-      call inner%append(1)
-      call inner%append(2)
-      call inner%sort(is_larger)
-      is_larger_with_inner_sort=is_larger(one,two)
+      call inner%push_front(1)
+      call inner%push_front(2)
+      call inner%sort(comp=is_less)
+      is_less_with_inner_sort=is_less(one,two)
     end function
 
     recursive subroutine watcher_final(self)
@@ -85,17 +85,17 @@ module polymorphic_regression_types
       class(*),allocatable :: var
       select case(self%action)
       case(action_count)
-        n_elements=self%list%count()
+        n_elements=self%list%size()
         call self%list%showall()
       case(action_delete_head)
         call node%init(self%list)
-        call self%list%delete(node)
+        call self%list%erase(node)
       case(action_get_alloc)
-        n_elements=self%list%count()
+        n_elements=self%list%size()
         call node%init(self%list)
         call node%get_alloc(var)
-      case(action_append)
-        call self%list%append(99)
+      case(action_add)
+        call self%list%push_front(99)
       end select
     end subroutine
 
@@ -113,30 +113,30 @@ module polymorphic_regression_types
       end select
     end subroutine
 
-    logical function is_larger_with_count(one,two,passdata)
+    logical function is_less_with_count(one,two,passdata)
       class(*),intent(in) :: one,two
       class(*),intent(in),optional :: passdata
       n_compared=n_compared+1
-      is_larger_with_count=is_larger(one,two)
+      is_less_with_count=is_less(one,two)
     end function
 
-    logical function is_larger_with_append(one,two,passdata)
-      !! append an element to the list which is being sorted at the third comparison
+    logical function is_less_with_push_front(one,two,passdata)
+      !! add an element to the list which is being sorted at the third comparison
       class(*),intent(in) :: one,two
       class(*),intent(in),optional :: passdata
-      is_larger_with_append=is_larger_with_count(one,two)
-      if(n_compared==3)call sorted_list%append(99)
+      is_less_with_push_front=is_less_with_count(one,two)
+      if(n_compared==3)call sorted_list%push_front(99)
     end function
 
-    logical function is_larger_with_delete(one,two,passdata)
+    logical function is_less_with_delete(one,two,passdata)
       !! delete the head of the list which is being sorted at the third comparison
       class(*),intent(in) :: one,two
       class(*),intent(in),optional :: passdata
       type(any_iterator_t) :: node
-      is_larger_with_delete=is_larger_with_count(one,two)
+      is_less_with_delete=is_less_with_count(one,two)
       if(n_compared/=3)return
       call node%init(sorted_list)
-      call sorted_list%delete(node)
+      call sorted_list%erase(node)
     end function
 
     logical function is_less_tens(one,two,passdata)
@@ -203,7 +203,7 @@ module polymorphic_regression_types
     end function
 
     recursive subroutine add_value(obj,passdata)
-      !! add `passdata` (or 1) to an integer. Append 0 to an inner list, and add the value to its elements
+      !! add `passdata` (or 1) to an integer. Add 0 to an inner list, and add the value to its elements
       !$ use omp_lib,only:omp_get_num_threads
       class(*),intent(inout) :: obj
       class(*),intent(in),optional :: passdata
@@ -230,7 +230,7 @@ module polymorphic_regression_types
       type is(character(len=*))
         obj=repeat("x",len(obj))
       class is(any_list_t)
-        call obj%append(0)
+        call obj%push_front(0)
         call obj%apply(add_value,passdata=passdata)
       end select
     end subroutine
@@ -243,12 +243,12 @@ module polymorphic_regression_types
       if(n_applied==1)call applied_list%sort(comp=is_less_tens)
     end subroutine
 
-    subroutine add_value_with_append(obj,passdata)
-      !! append an element to the list at the second element
+    subroutine add_value_with_push_front(obj,passdata)
+      !! add an element to the list at the second element
       class(*),intent(inout) :: obj
       class(*),intent(in),optional :: passdata
       call add_value(obj,passdata)
-      if(n_applied==2)call applied_list%append(99)
+      if(n_applied==2)call applied_list%push_front(99)
     end subroutine
 
     subroutine add_value_with_delete(obj,passdata)
@@ -260,32 +260,18 @@ module polymorphic_regression_types
       if(n_applied/=2)return
       call node%init(applied_list)
       call node%tail()
-      call applied_list%delete(node)
+      call applied_list%erase(node)
     end subroutine
 
-    logical function is_larger_tens(one,two,passdata)
-      !! compare numbers without their last digits
+    logical function is_shorter(one,two,passdata)
       class(*),intent(in) :: one,two
       class(*),intent(in),optional :: passdata
-      is_larger_tens=.false.
-      select type(one)
-      type is(integer)
-        select type(two)
-        type is(integer)
-          is_larger_tens=one/10>two/10
-        end select
-      end select
-    end function
-
-    logical function is_longer(one,two,passdata)
-      class(*),intent(in) :: one,two
-      class(*),intent(in),optional :: passdata
-      is_longer=.false.
+      is_shorter=.false.
       select type(one)
       type is(character(len=*))
         select type(two)
         type is(character(len=*))
-          is_longer=len(one)>len(two)
+          is_shorter=len(one)<len(two)
         end select
       end select
     end function
@@ -293,13 +279,13 @@ module polymorphic_regression_types
     logical function compare_by_passdata(one,two,passdata)
       class(*),intent(in) :: one,two
       class(*),intent(in),optional :: passdata
-      compare_by_passdata=is_larger(one,two)
+      compare_by_passdata=is_less(one,two)
       if(present(passdata))compare_by_passdata=.not.compare_by_passdata
     end function
 
 end module
 
-program test_m_unlimited_polymorphic_linkedlist_regression
+program test_any_list_regression
   !! Regression tests for `any_list_t`.
   !! Stops with a non-zero status on failure.
   use flinkedlist
@@ -307,21 +293,21 @@ program test_m_unlimited_polymorphic_linkedlist_regression
   use iso_fortran_env
   implicit none
 
-  call append_at_middle()
-  call append_at_tail()
+  call insert_after_middle()
+  call insert_after_tail()
   call delete_head_middle_tail()
   call delete_only_element()
   call operate_empty_list()
   call use_listarray()
   call use_listarray_ptr()
   call assign_list()
-  call append_list_as_element()
-  call append_with_foreign_addloc()
+  call add_list_as_element()
+  call insert_after_foreign_operator()
   call move_after_deleting_tail()
   call use_two_operators()
   call get_alloc_repeatedly()
-  call append_empty_string()
-  call append_to_empty_list_by_addloc()
+  call add_empty_string()
+  call insert_after_operator_of_empty_list()
   call assign_extended_list()
   call use_operator_after_reinitialization()
   call move_copied_element_without_list()
@@ -331,12 +317,12 @@ program test_m_unlimited_polymorphic_linkedlist_regression
   call show_floating_points()
   call delete_by_operator_of_another_list()
   call delete_element_twice()
-  call append_by_uninitialized_operator()
-  call append_by_copied_element()
+  call insert_after_uninitialized_operator()
+  call insert_after_copied_element()
   call show_no_element()
   call move_after_deleting_only_element()
   call reset_assigned_list()
-  call append_empty_ucs4_string()
+  call add_empty_ucs4_string()
   call sort_with_passdata()
   call sort_lists_of_each_length()
   call sort_equal_elements()
@@ -371,32 +357,32 @@ program test_m_unlimited_polymorphic_linkedlist_regression
   call get_alloc_in_finalizer()
   call get_alloc_from_list_in_same_variable()
   call get_alloc_from_holder_in_same_variable()
-  call append_in_finalizer_during_assignment()
+  call add_in_finalizer_during_assignment()
   call assign_holder()
-  write(output_unit,*) "test_m_unlimited_polymorphic_linkedlist_regression: all tests passed"
+  write(output_unit,*) "test_any_list_regression: all tests passed"
 
   contains
-    subroutine append_at_middle()
+    subroutine insert_after_middle()
       type(any_list_t),target :: list
       type(any_iterator_t) :: node
       call fill(list,[1,3])
       call node%init(list)
-      call list%append(2,addloc=node)
-      call check(list,[1,2,3],"append: addloc points the middle of the list")
+      call list%insert_after(node,2)
+      call check(list,[1,2,3],"insert_after: middle of the list")
       ! the inserted element must be deleted without breaking the list
       call node%next()
-      call list%delete(node)
-      call check(list,[1,3],"append: delete the element inserted by addloc")
+      call list%erase(node)
+      call check(list,[1,3],"insert_after: erase the inserted element")
     end subroutine
 
-    subroutine append_at_tail()
+    subroutine insert_after_tail()
       type(any_list_t),target :: list
       type(any_iterator_t) :: node
       call fill(list,[1,2])
       call node%init(list)
       call node%tail()
-      call list%append(3,addloc=node)
-      call check(list,[1,2,3],"append: addloc points the tail of the list")
+      call list%insert_after(node,3)
+      call check(list,[1,2,3],"insert_after: tail of the list")
     end subroutine
 
     subroutine delete_head_middle_tail()
@@ -404,15 +390,15 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       type(any_iterator_t) :: node
       call fill(list,[1,2,3,4,5])
       call node%init(list)
-      call list%delete(node)
-      call check(list,[2,3,4,5],"delete: head")
+      call list%erase(node)
+      call check(list,[2,3,4,5],"erase: head")
       call node%head()
       call node%next()
-      call list%delete(node)
-      call check(list,[2,4,5],"delete: middle")
+      call list%erase(node)
+      call check(list,[2,4,5],"erase: middle")
       call node%tail()
-      call list%delete(node)
-      call check(list,[2,4],"delete: tail")
+      call list%erase(node)
+      call check(list,[2,4],"erase: tail")
     end subroutine
 
     subroutine delete_only_element()
@@ -420,11 +406,11 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       type(any_iterator_t) :: node
       call fill(list,[1])
       call node%init(list)
-      call list%delete(node)
-      call check(list,[integer ::],"delete: the only element")
+      call list%erase(node)
+      call check(list,[integer ::],"erase: the only element")
       ! the list must be reusable
       call fill(list,[1,2])
-      call check(list,[1,2],"delete: reuse the list after it became empty")
+      call check(list,[1,2],"erase: reuse the list after it became empty")
     end subroutine
 
     subroutine operate_empty_list()
@@ -439,7 +425,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       call node%init(list)
       call fill(list,[1,2])
       call node%head()
-      if(value_of(node)/=1)call fail("empty list: head after append")
+      if(value_of(node)/=1)call fail("empty list: head after push_front")
       ! copy of an empty list overwrites the existing elements
       list=copied
       call check(list,[integer ::],"empty list: overwrite by an empty list")
@@ -460,10 +446,10 @@ program test_m_unlimited_polymorphic_linkedlist_regression
         if(value_of(array(i))/=i)call fail("listarray: value")
       end do
       ! copies can not be used to change the list
-      call list%delete(array(2))
-      call check(list,[1,2,3],"listarray: delete must be refused")
-      call list%append(9,addloc=array(1))
-      call check(list,[1,2,3],"listarray: append must be refused")
+      call list%erase(array(2))
+      call check(list,[1,2,3],"listarray: erase must be refused")
+      call list%insert_after(array(1),9)
+      call check(list,[1,2,3],"listarray: insert_after must be refused")
       call array(1)%next()
       if(value_of(array(1))/=1)call fail("listarray: next must not move")
       call set_value(array(1),100)
@@ -472,8 +458,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       call set_value(array(1),200)
       if(value_of(node)/=100)call fail("listarray: assignment of a copy")
       ! copies are available after the list is cleared
-      call list%delall()
-      if(value_of(array(3))/=3)call fail("listarray: copy must be kept after delall")
+      call list%clear()
+      if(value_of(array(3))/=3)call fail("listarray: copy must be kept after clear")
       ! `head` returns to the list
       call fill(list,[5,6])
       call array(3)%head()
@@ -493,13 +479,13 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       end do
       call set_value(array(4),40)
       call check(list,[1,2,3,40],"listarray_ptr: change a value")
-      call list%append(5,addloc=array(1))
-      call check(list,[1,5,2,3,40],"listarray_ptr: append")
-      call list%delete(array(3))
-      call check(list,[1,5,2,40],"listarray_ptr: delete")
+      call list%insert_after(array(1),5)
+      call check(list,[1,5,2,3,40],"listarray_ptr: insert_after")
+      call list%erase(array(3))
+      call check(list,[1,5,2,40],"listarray_ptr: erase")
       if(value_of(array(2))/=2)call fail("listarray_ptr: other elements must be kept")
-      call list%delete(array(1))
-      call check(list,[5,2,40],"listarray_ptr: delete head")
+      call list%erase(array(1))
+      call check(list,[5,2,40],"listarray_ptr: erase head")
     end subroutine
 
     subroutine assign_list()
@@ -510,25 +496,25 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       call check(list,[1,2,3],"assignment: to itself")
       other=list
       call check(other,[1,2,3],"assignment: copied list")
-      call list%delall()
+      call list%clear()
       call check(other,[1,2,3],"assignment: copied list is independent")
     end subroutine
 
-    subroutine append_list_as_element()
+    subroutine add_list_as_element()
       type(any_list_t),target :: list,inner
       type(any_iterator_t) :: node
       type(any_iterator_t),allocatable :: array(:)
       class(*),allocatable :: var
       call fill(inner,[1,2,3])
-      call list%append(inner)
-      call list%append(list) ! list of list of list
+      call list%push_front(inner)
+      call list%push_front(list) ! list of list of list
       call check(inner,[1,2,3],"nested list: original")
       call node%init(list)
       call node%next()
       call node%get_alloc(var)
       array=list%listarray()
-      call list%delall()
-      call check(inner,[1,2,3],"nested list: original is kept after delall")
+      call list%clear()
+      call check(inner,[1,2,3],"nested list: original is kept after clear")
       select type(var)
       type is(any_list_t)
         call check(var,[1,2,3],"nested list: get_alloc")
@@ -545,15 +531,15 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       end select
     end subroutine
 
-    subroutine append_with_foreign_addloc()
+    subroutine insert_after_foreign_operator()
       type(any_list_t),target :: list,other
       type(any_iterator_t) :: node
       call fill(list,[1])
       call fill(other,[2])
       call node%init(other)
-      call list%append(3,addloc=node)
-      call check(list,[1],"append: addloc of another list")
-      call check(other,[2],"append: list which addloc points")
+      call list%insert_after(node,3)
+      call check(list,[1],"insert_after: operator of another list")
+      call check(other,[2],"insert_after: list of the operator")
     end subroutine
 
     subroutine move_after_deleting_tail()
@@ -562,17 +548,17 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       call fill(list,[1,2,3,4])
       call node%init(list)
       call node%tail()
-      call list%delete(node)
-      if(.not.is_null(node))call fail("delete tail: no element must be pointed")
-      call list%delete(node) ! nothing is deleted
-      call check(list,[1,2,3],"delete tail: only one element is deleted")
+      call list%erase(node)
+      if(.not.is_null(node))call fail("erase tail: no element must be pointed")
+      call list%erase(node) ! nothing is deleted
+      call check(list,[1,2,3],"erase tail: only one element is deleted")
       call node%prev()
-      if(value_of(node)/=3)call fail("delete tail: prev")
-      call list%delete(node)
+      if(value_of(node)/=3)call fail("erase tail: prev")
+      call list%erase(node)
       call node%next()
-      if(value_of(node)/=2)call fail("delete tail: next")
+      if(value_of(node)/=2)call fail("erase tail: next")
       ! an operator initialized with an empty list
-      call list%delall()
+      call list%clear()
       call node%init(list)
       call fill(list,[1,2,3])
       call node%next()
@@ -587,24 +573,24 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       call other%init(list)
       call other%next()
       ! an operator is available if its element is alive
-      call list%delete(node)
+      call list%erase(node)
       if(value_of(other)/=2)call fail("two operators: element is alive")
       call other%next()
       if(value_of(other)/=3)call fail("two operators: move")
       call other%prev()
       ! element 2, which `other` points, is deleted
-      call list%delete(node)
+      call list%erase(node)
       if(.not.is_null(other))call fail("two operators: element was deleted")
       call other%next()
       if(.not.is_null(other))call fail("two operators: must not move from a deleted element")
-      call list%delete(other)
-      call list%append(9,addloc=other)
+      call list%erase(other)
+      call list%insert_after(other,9)
       call check(list,[3,4],"two operators: list must not be changed")
       call other%tail()
       if(value_of(other)/=4)call fail("two operators: tail")
       ! all elements are deleted
-      call list%delall()
-      if(.not.is_null(other))call fail("two operators: delall")
+      call list%clear()
+      if(.not.is_null(other))call fail("two operators: clear")
       call fill(list,[5,6])
       if(.not.is_null(other))call fail("two operators: refilled list")
       call other%head()
@@ -616,9 +602,9 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       type(any_iterator_t) :: node
       class(*),allocatable :: var
       integer :: i
-      call list%append("abc")
-      call list%append(2)
-      call list%append(1)
+      call list%push_front("abc")
+      call list%push_front(2)
+      call list%push_front(1)
       call node%init(list)
       do i=1,3
         call node%get_alloc(var)
@@ -630,12 +616,12 @@ program test_m_unlimited_polymorphic_linkedlist_regression
         end select
         call node%next()
       end do
-      call list%delall()
+      call list%clear()
       call node%get_alloc(var)
       if(allocated(var))call fail("get_alloc: must not be allocated if there is no element")
     end subroutine
 
-    subroutine append_empty_string()
+    subroutine add_empty_string()
       !! gfortran 15.2 can not copy an empty string by `allocate(..., source=)`
       type(any_list_t),target :: list,copied
       type(any_iterator_t) :: node
@@ -643,10 +629,10 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       class(*),allocatable :: var
       character(len=5) :: line
       line=" "
-      call list%append("abc")
-      call list%append(trim(line))
+      call list%push_front("abc")
+      call list%push_front(trim(line))
       copied=list
-      if(copied%count()/=2)call fail("empty string: count")
+      if(copied%size()/=2)call fail("empty string: count")
       call node%init(copied)
       call node%get_alloc(var)
       if(length_of(var)/=0)call fail("empty string: get_alloc")
@@ -658,25 +644,25 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       if(length_of(var)/=0)call fail("empty string: listarray")
     end subroutine
 
-    subroutine append_to_empty_list_by_addloc()
+    subroutine insert_after_operator_of_empty_list()
       type(any_list_t),target :: list,other
       type(any_iterator_t) :: node
       integer :: i
       call node%init(list)
       do i=1,3
         call node%tail()
-        call list%append(i,addloc=node)
+        call list%insert_after(node,i)
       end do
-      call check(list,[1,2,3],"append: tail of an empty list")
+      call check(list,[1,2,3],"insert_after: tail of an empty list")
       ! the operator points a deleted element
-      call list%delall()
-      call list%append(4,addloc=node)
+      call list%clear()
+      call list%insert_after(node,4)
       call node%next()
-      if(value_of(node)/=4)call fail("append: next after an empty list")
-      call check(list,[4],"append: emptied list")
+      if(value_of(node)/=4)call fail("insert_after: next after an empty list")
+      call check(list,[4],"insert_after: emptied list")
       ! an operator of another list must be refused
-      call other%append(5,addloc=node)
-      call check(other,[integer ::],"append: empty list and addloc of another list")
+      call other%insert_after(node,5)
+      call check(other,[integer ::],"insert_after: empty list and operator of another list")
     end subroutine
 
     subroutine assign_extended_list()
@@ -685,7 +671,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       list%last_id=7
       other=list
       if(other%last_id/=7)call fail("extended list: component")
-      call list%delall()
+      call list%clear()
       call check(other%any_list_t,[1,2],"extended list: elements")
     end subroutine
 
@@ -729,7 +715,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       type(any_list_t),target :: list,inner
       call fill(inner,[1,2])
       call fill(list,[3,4])
-      call list%append(inner)
+      call list%push_front(inner)
       if(count_lines(list)/=5)call fail("nested list: showall")
     end subroutine
 
@@ -755,7 +741,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       !! the comparison function sorts another list. This needs `-fcheck=all` to be detected
       type(any_list_t),target :: list
       call fill(list,[2,3,1])
-      call list%sort(is_larger_with_inner_sort)
+      call list%sort(comp=is_less_with_inner_sort)
       call check(list,[1,2,3],"sort: another list is sorted in the comparison")
     end subroutine
 
@@ -765,27 +751,27 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       type(any_list_t) :: a15(1,1,1,1,1,1,1,1,1,1,1,1,1,1,2) ! this uses the procedures of all lower ranks
       type(any_list_t),allocatable :: b2(:,:)
       allocate(b2(2,2))
-      call a1(2)%append(1)
-      call a2(1,2)%append(1)
-      call a3(1,1,2)%append(1)
-      call a4(1,1,1,2)%append(1)
-      call a5(1,1,1,1,2)%append(1)
-      call a6(1,1,1,1,1,2)%append(1)
-      call a7(1,1,1,1,1,1,2)%append(1)
-      call a15(1,1,1,1,1,1,1,1,1,1,1,1,1,1,2)%append(1)
-      call b2(2,1)%append(1)
-      call b2(2,2)%append(1)
-      call b2%delall()
-      if(any(b2%count()/=0))call fail("delall: array")
-      call b2(2,2)%append(1)
+      call a1(2)%push_front(1)
+      call a2(1,2)%push_front(1)
+      call a3(1,1,2)%push_front(1)
+      call a4(1,1,1,2)%push_front(1)
+      call a5(1,1,1,1,2)%push_front(1)
+      call a6(1,1,1,1,1,2)%push_front(1)
+      call a7(1,1,1,1,1,1,2)%push_front(1)
+      call a15(1,1,1,1,1,1,1,1,1,1,1,1,1,1,2)%push_front(1)
+      call b2(2,1)%push_front(1)
+      call b2(2,2)%push_front(1)
+      call b2%clear()
+      if(any(b2%size()/=0))call fail("clear: array")
+      call b2(2,2)%push_front(1)
     end subroutine
 
     subroutine show_floating_points()
       type(any_list_t) :: list
-      call list%append(1.0_real32)
-      call list%append(1.0_real64)
-      call list%append((1.0_real32,2.0_real32))
-      call list%append((1.0_real64,2.0_real64))
+      call list%push_front(1.0_real32)
+      call list%push_front(1.0_real64)
+      call list%push_front((1.0_real32,2.0_real32))
+      call list%push_front((1.0_real64,2.0_real64))
       if(count_lines(list)/=4)call fail("showall: floating point")
     end subroutine
 
@@ -795,9 +781,9 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       call fill(list,[1,2])
       call fill(other,[3,4])
       call node%init(other)
-      call list%delete(node)
-      call check(list,[1,2],"delete: operator of another list")
-      call check(other,[3,4],"delete: list which the operator points")
+      call list%erase(node)
+      call check(list,[1,2],"erase: operator of another list")
+      call check(other,[3,4],"erase: list which the operator points")
     end subroutine
 
     subroutine delete_element_twice()
@@ -806,9 +792,9 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       call fill(list,[1,2,3])
       call node%init(list)
       call other%init(list)
-      call list%delete(node)
-      call list%delete(other)
-      call check(list,[2,3],"delete: element already deleted")
+      call list%erase(node)
+      call list%erase(other)
+      call check(list,[2,3],"erase: element already deleted")
     end subroutine
 
     subroutine move_from_deleted_element(is_tail)
@@ -818,7 +804,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       call fill(list,[1,2,3])
       call node%init(list)
       call other%init(list)
-      call list%delete(node)
+      call list%erase(node)
       if(is_tail)then
         call other%tail()
         if(value_of(other)/=3)call fail("tail: element already deleted")
@@ -828,22 +814,22 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       end if
     end subroutine
 
-    subroutine append_by_uninitialized_operator()
+    subroutine insert_after_uninitialized_operator()
       type(any_list_t),target :: list
       type(any_iterator_t) :: node
       call fill(list,[1])
-      call list%append(2,addloc=node)
-      call check(list,[1],"append: operator is not initialized")
+      call list%insert_after(node,2)
+      call check(list,[1],"insert_after: operator is not initialized")
     end subroutine
 
-    subroutine append_by_copied_element()
+    subroutine insert_after_copied_element()
       type(any_list_t),target :: list
       type(any_iterator_t),allocatable :: array(:)
       call fill(list,[1])
       array=list%listarray()
-      call list%delall()
-      call list%append(2,addloc=array(1))
-      call check(list,[integer ::],"append: copy as addloc of an empty list")
+      call list%clear()
+      call list%insert_after(array(1),2)
+      call check(list,[integer ::],"insert_after: copy as the operator of an empty list")
     end subroutine
 
     subroutine show_no_element()
@@ -858,7 +844,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       type(any_iterator_t) :: node
       call fill(list,[1])
       call node%init(list)
-      call list%delete(node)
+      call list%erase(node)
       call fill(list,[2,3])
       call node%next()
       if(value_of(node)/=2)call fail("next: after the only element was deleted")
@@ -876,17 +862,17 @@ program test_m_unlimited_polymorphic_linkedlist_regression
 
     subroutine reset(list)
       type(any_list_t),intent(out) :: list
-      if(list%count()/=0)call fail("reset")
+      if(list%size()/=0)call fail("reset")
     end subroutine
 
-    subroutine append_empty_ucs4_string()
+    subroutine add_empty_ucs4_string()
       integer,parameter :: ucs4=selected_char_kind("ISO_10646")
       type(any_list_t),target :: list
       type(any_iterator_t) :: node
       class(*),allocatable :: var
       character(kind=ucs4,len=3) :: line
       line=ucs4_"   "
-      call list%append(trim(line))
+      call list%push_front(trim(line))
       call node%init(list)
       call node%get_alloc(var)
       if(.not.allocated(var))call fail("empty UCS-4 string")
@@ -906,9 +892,9 @@ program test_m_unlimited_polymorphic_linkedlist_regression
             values(i)=values(j)
             values(j)=tmp
           end do
-          call list%delall()
+          call list%clear()
           call fill(list,values(:n))
-          call list%sort(is_larger)
+          call list%sort(comp=is_less)
           call check(list,[(i,i=1,n)],"sort: list of each length")
         end do
       end do
@@ -920,13 +906,13 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       integer,parameter :: expected(5)=[2,2,1,1,1]
       integer :: i
       call fill(list,[31,12,33,14,25,16,32])
-      call list%sort(is_larger_tens)
+      call list%sort(comp=is_less_tens)
       call check(list,[12,14,16,25,31,33,32],"sort: order of equal elements")
       ! the function returns TRUE for equal elements in both directions
-      call list%delall()
+      call list%clear()
       call fill(list,[1,2,1,2,1])
-      call list%sort(compare_by_passdata,1)
-      if(list%count()/=size(expected))call fail("sort: number of equal elements")
+      call list%sort(comp=compare_by_passdata,passdata=1)
+      if(list%size()/=size(expected))call fail("sort: number of equal elements")
       call node%init(list)
       do i=1,size(expected)
         if(value_of(node)/=expected(i))call fail("sort: TRUE for equal elements")
@@ -940,12 +926,12 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       type(any_iterator_t) :: node
       class(*),pointer :: ptr
       integer :: i
-      call list%append("ccc")
-      call list%append("")
-      call list%append("dddd")
-      call list%append("a")
-      call list%append("bb")
-      call list%sort(is_longer)
+      call list%push_front("ccc")
+      call list%push_front("")
+      call list%push_front("dddd")
+      call list%push_front("a")
+      call list%push_front("bb")
+      call list%sort(comp=is_shorter)
       call node%init(list)
       do i=0,4
         call node%get_ptr(ptr)
@@ -966,7 +952,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       integer :: i
       call fill(list,[(mod(i*387,n+1),i=1,n)])
       n_compared=0
-      call list%sort(is_larger_with_count)
+      call list%sort(comp=is_less_with_count)
       call check(list,[(i,i=1,n)],"sort: long list")
       if(n_compared>10*n)call fail("sort: too many comparisons")
     end subroutine
@@ -977,10 +963,10 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       type(any_iterator_t) :: node
       call fill(list,[3,1,2])
       call node%init(list)
-      call list%sort(is_larger)
+      call list%sort(comp=is_less)
       if(value_of(node)/=1)call fail("sort: operator at the head")
-      call list%delete(node)
-      call check(list,[2,3],"sort: delete after sort")
+      call list%erase(node)
+      call check(list,[2,3],"sort: erase after sort")
     end subroutine
 
     subroutine sort_with_change_of_list()
@@ -989,14 +975,14 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       call fill(list,[5,4,3,2,1])
       sorted_list=>list
       n_compared=0
-      call list%sort(is_larger_with_append)
-      if(n_compared/=3)call fail("sort: comparison after append")
-      call check(list,[99,5,4,3,2,1],"sort: append in the function")
+      call list%sort(comp=is_less_with_push_front)
+      if(n_compared/=3)call fail("sort: comparison after push_front")
+      call check(list,[99,5,4,3,2,1],"sort: push_front in the function")
       n_compared=0
-      call list%sort(is_larger_with_delete)
-      if(n_compared/=3)call fail("sort: comparison after delete")
-      call check(list,[5,4,3,2,1],"sort: delete in the function")
-      call list%sort(is_larger)
+      call list%sort(comp=is_less_with_delete)
+      if(n_compared/=3)call fail("sort: comparison after erase")
+      call check(list,[5,4,3,2,1],"sort: erase in the function")
+      call list%sort(comp=is_less)
       call check(list,[1,2,3,4,5],"sort: after the list was changed")
       sorted_list=>null()
     end subroutine
@@ -1015,9 +1001,9 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       call check(list,[2,3,4],"apply: values")
       call list%apply(add_value,passdata=10,parallel=.false.)
       call check(list,[12,13,14],"apply: passdata")
-      call list%delall()
-      call list%append("abc")
-      call list%append("")
+      call list%clear()
+      call list%push_front("abc")
+      call list%push_front("")
       call list%apply(add_value)
       call node%init(list)
       call node%tail()
@@ -1038,7 +1024,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       integer,parameter :: sizes(4)=[0,1,20,5000]
       is_multithread=.false.
       do i=1,size(sizes)
-        call list%delall()
+        call list%clear()
         call fill(list,[(k,k=1,sizes(i))])
         n_applied=0
         call list%apply(add_value,parallel=.true.)
@@ -1061,9 +1047,9 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       call fill(inner,[1,2,3])
       do i=1,2
         is_parallel=i==2
-        call list%delall()
+        call list%clear()
         do j=1,n_inner
-          call list%append(inner)
+          call list%push_front(inner)
         end do
         call list%apply(add_value,passdata=5,parallel=is_parallel)
         call node%init(list)
@@ -1087,13 +1073,13 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       call fill(list,[1,2,3,4])
       applied_list=>list
       n_applied=0
-      call list%apply(add_value_with_append)
-      if(n_applied/=2)call fail("apply: calls after append")
-      call check(list,[99,2,3,3,4],"apply: append in the procedure")
+      call list%apply(add_value_with_push_front)
+      if(n_applied/=2)call fail("apply: calls after push_front")
+      call check(list,[99,2,3,3,4],"apply: push_front in the procedure")
       n_applied=0
       call list%apply(add_value_with_delete)
-      if(n_applied/=2)call fail("apply: calls after delete")
-      call check(list,[100,3,3,3],"apply: delete in the procedure")
+      if(n_applied/=2)call fail("apply: calls after erase")
+      call check(list,[100,3,3,3],"apply: erase in the procedure")
       applied_list=>null()
     end subroutine
 
@@ -1391,28 +1377,23 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine sort_with_comp()
-      !! the order of equal elements must be kept. `comp` has the opposite meaning of `func`
+      !! the order of equal elements must be kept
       type(any_list_t),target :: list
       call fill(list,[21,12,31,11,22,15])
       call list%sort(comp=is_less_tens)
       call check(list,[12,11,15,21,22,31],"sort: comp")
-      call list%sort(is_less_tens) ! `func`
-      call check(list,[31,21,22,12,11,15],"sort: func")
-      call list%sort()
-      call list%sort(is_less_tens,comp=is_less_tens)
-      call check(list,[31,21,22,12,11,15],"sort: wrong arguments")
       sorted_list=>list
       call list%sort(comp=is_less_with_push)
-      call check(list,[31,21,22,12,11,15,99],"sort: change of the list in comp")
+      call check(list,[12,11,15,21,22,31,99],"sort: change of the list in comp")
       sorted_list=>null()
     end subroutine
 
     subroutine sort_with_passdata()
       type(any_list_t),target :: list
       call fill(list,[2,3,1])
-      call list%sort(compare_by_passdata)
+      call list%sort(comp=compare_by_passdata)
       call check(list,[1,2,3],"sort: without passdata")
-      call list%sort(compare_by_passdata,1)
+      call list%sort(comp=compare_by_passdata,passdata=1)
       call check(list,[3,2,1],"sort: with passdata")
     end subroutine
 
@@ -1429,18 +1410,18 @@ program test_m_unlimited_polymorphic_linkedlist_regression
         integer :: i=0
       end type
       integer :: unit,i,istat
-      call list%append(other_type())
-      call list%append((3.0_real64,4.0_real64))
-      call list%append((1.0_real32,2.0_real32))
-      call list%append(3.5_real128)
-      call list%append(2.5_real64)
-      call list%append(1.5_real32)
-      call list%append("abc")
-      call list%append(.true.)
-      call list%append(4_int64)
-      call list%append(3_int32)
-      call list%append(2_int16)
-      call list%append(1_int8)
+      call list%push_front(other_type())
+      call list%push_front((3.0_real64,4.0_real64))
+      call list%push_front((1.0_real32,2.0_real32))
+      call list%push_front(3.5_real128)
+      call list%push_front(2.5_real64)
+      call list%push_front(1.5_real32)
+      call list%push_front("abc")
+      call list%push_front(.true.)
+      call list%push_front(4_int64)
+      call list%push_front(3_int32)
+      call list%push_front(2_int16)
+      call list%push_front(1_int8)
       open(newunit=unit,status="scratch",action="readwrite")
       call list%showall(fid=unit)
       rewind(unit)
@@ -1457,7 +1438,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       type(any_iterator_t) :: node
       character(len=80) :: line
       integer :: unit
-      call list%append(inner) ! not an intrinsic type, so that showproc is called
+      call list%push_front(inner) ! not an intrinsic type, so that showproc is called
       open(newunit=unit,status="scratch",action="readwrite")
       call list%showall(showproc=show_with_passdata,passdata=5,fid=unit)
       call node%init(list)
@@ -1487,8 +1468,8 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       type(any_list_t),target :: list
       type(any_iterator_t) :: node
       call fill(list,[1])
-      call list%delete(node)
-      call check(list,[1],"delete: operator is not initialized")
+      call list%erase(node)
+      call check(list,[1],"erase: operator is not initialized")
     end subroutine
 
     subroutine assign_element_to_whole_array()
@@ -1506,18 +1487,18 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine use_list_in_finalizer()
-      !! the list must be empty when the finalizers of its elements are called by `delall`
+      !! the list must be empty when the finalizers of its elements are called by `clear`
       type(any_list_t),target :: list
       type(watcher_type) :: element
-      call list%append(0)
+      call list%push_front(0)
       element%list=>list
       element%action=action_count
-      call list%append(element)
+      call list%push_front(element)
       element%action=action_none
-      call list%append(0)
+      call list%push_front(0)
       n_elements=-1
-      call list%delall()
-      if(n_elements/=0)call fail("delall: list in a finalizer")
+      call list%clear()
+      if(n_elements/=0)call fail("clear: list in a finalizer")
     end subroutine
 
     subroutine delete_next_element_in_finalizer()
@@ -1527,14 +1508,14 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       call fill(list,[2,3])
       element%list=>list
       element%action=action_delete_head
-      call list%append(element)
+      call list%push_front(element)
       element%action=action_none
       call node%init(list)
-      call list%delete(node) ! the finalizer deletes `2`, which is the new head
-      call check(list,[3],"delete: next element is deleted in a finalizer")
-      if(.not.is_null(node))call fail("delete: next element was deleted in a finalizer")
+      call list%erase(node) ! the finalizer deletes `2`, which is the new head
+      call check(list,[3],"erase: next element is deleted in a finalizer")
+      if(.not.is_null(node))call fail("erase: next element was deleted in a finalizer")
       call node%head()
-      if(value_of(node)/=3)call fail("delete: head after a finalizer")
+      if(value_of(node)/=3)call fail("erase: head after a finalizer")
     end subroutine
 
     subroutine get_alloc_in_finalizer()
@@ -1567,7 +1548,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       type(any_iterator_t) :: node
       class(*),allocatable,target :: var
       call fill(inner,[7,8])
-      call list%append(inner)
+      call list%push_front(inner)
       call node%init(list)
       call node%get_alloc(var)
       select type(var)
@@ -1584,11 +1565,11 @@ program test_m_unlimited_polymorphic_linkedlist_regression
         call fail("get_alloc: type of the element of the list in the same variable")
       end select
       ! a list is replaced with nothing
-      call list%delall()
-      call list%append(inner)
+      call list%clear()
+      call list%push_front(inner)
       call node%init(list)
       call node%get_alloc(var)
-      call list%delall()
+      call list%clear()
       call node%get_alloc(var)
       if(allocated(var))call fail("get_alloc: list must be deallocated if there is no element")
     end subroutine
@@ -1612,17 +1593,17 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       end select
     end subroutine
 
-    subroutine append_in_finalizer_during_assignment()
-      !! the element which a finalizer appends to the left side must not be lost
+    subroutine add_in_finalizer_during_assignment()
+      !! the element which a finalizer adds to the left side must not be lost
       type(any_list_t),target :: list,other
       type(watcher_type) :: element
       call fill(other,[1,2])
       element%list=>list
-      element%action=action_append
-      call list%append(element)
+      element%action=action_add
+      call list%push_front(element)
       element%action=action_none
       list=other
-      call check(list,[99,1,2],"assignment: append in a finalizer")
+      call check(list,[99,1,2],"assignment: push_front in a finalizer")
       call check(other,[1,2],"assignment: right side after a finalizer")
     end subroutine
 
@@ -1633,9 +1614,9 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       call fill(holder%list,[1,2])
       holder%id=5
       call fill(other%list,[3])
-      call other%list%delall()
+      call other%list%clear()
       other=holder
-      call check(other%list,[1,2],"holder: assignment after delall")
+      call check(other%list,[1,2],"holder: assignment after clear")
       if(other%id/=5)call fail("holder: component")
       other%list=holder%list
       call check(other%list,[1,2],"holder: assignment of the component")
@@ -1674,12 +1655,12 @@ program test_m_unlimited_polymorphic_linkedlist_regression
     end subroutine
 
     subroutine fill(list,values)
-      !! `append` adds data to the head position, so that values are added in reverse order
+      !! add the values in the order from the head
       type(any_list_t),intent(inout) :: list
       integer,intent(in) :: values(:)
       integer :: i
-      do i=size(values),1,-1
-        call list%append(values(i))
+      do i=1,size(values)
+        call list%push_back(values(i))
       end do
     end subroutine
 
@@ -1692,7 +1673,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
       type(any_iterator_t) :: node
       class(*),pointer :: ptr
       integer :: i
-      if(list%count()/=size(expected))call fail(label//" (number of elements)")
+      if(list%size()/=size(expected))call fail(label//" (number of elements)")
       call node%init(list)
       if(size(expected)==0)then
         call node%get_ptr(ptr)

@@ -173,51 +173,6 @@ module flinkedlist__node
         generic,public :: get_alloc => get_current_node_allocatable, get_node_allocatable
             !! copy of the current node, or of the node at an index
         procedure,non_overridable,public :: is_current_node_null => list_t_is_current_node_null
-        ! old names, which are kept for compatibility. `deprecated: true` is shown as a label by ford
-        procedure,non_overridable,public :: entries => list_t_entries
-            !! deprecated: true
-            !!
-            !! Use `size`.
-        procedure,non_overridable,public :: append => list_t_push_back
-            !! deprecated: true
-            !!
-            !! Use `push_back`.
-        procedure,non_overridable,public :: pop_head => list_t_pop_head
-            !! deprecated: true
-            !!
-            !! Use `pop_front`.
-        procedure,non_overridable,public :: pop_tail => list_t_pop_tail
-            !! deprecated: true
-            !!
-            !! Use `pop_back`.
-        procedure,non_overridable,public :: remove => list_t_remove_idx
-            !! deprecated: true
-            !!
-            !! Use `erase`.
-        procedure,non_overridable,public :: extend => list_t_extend
-            !! deprecated: true
-            !!
-            !! Use `splice`.
-        procedure,non_overridable,public :: before => list_t_before_node
-            !! deprecated: true
-            !!
-            !! Use `prev`.
-        procedure,non_overridable,public :: set_current_node_to_head => list_t_set_current_node_to_head
-            !! deprecated: true
-            !!
-            !! Use `head`.
-        procedure,non_overridable,public :: set_current_node_to_tail => list_t_set_current_node_to_tail
-            !! deprecated: true
-            !!
-            !! Use `tail`.
-        generic,public :: get_nodeclass => get_node_ptr, get_node_allocatable
-            !! deprecated: true
-            !!
-            !! Use `get_ptr` or `get_alloc`.
-        generic,public :: get_current_nodeclass => get_current_node_ptr, get_current_node_allocatable
-            !! deprecated: true
-            !!
-            !! Use `get_ptr` or `get_alloc`.
     end type
 
     abstract interface
@@ -258,14 +213,6 @@ module flinkedlist__node
         class(node_list_t),intent(in) :: self
         integer :: n
         n = int(self%n_elements)
-    end function
-
-    integer(int64) function list_t_entries(self)
-        !! deprecated: true
-        !!
-        !! number of nodes in the list. Use `size`, whose result is a default integer.
-        class(node_list_t),intent(in) :: self
-        list_t_entries = self%n_elements
     end function
 
     subroutine list_t_pop_tail(self, node_ptr)
@@ -684,8 +631,8 @@ module flinkedlist__node
         !!
         !! `comp` must not add nodes to this list or remove them. If it does, a warning is shown and the nodes are
         !! not sorted.
-        ! `comp` is not the first argument, so that a call without the keyword is an error. `sort` of
-        ! `any_list_t` takes a function with the opposite meaning without the keyword.
+        ! `comp` is not the first argument, so that a call without the keyword is an error, like `sort` of
+        ! `any_list_t`.
         class(node_list_t),intent(inout),target :: self
         class(*),intent(in),optional :: passdata !! additional data given to `comp`
         procedure(node_comp_func) :: comp !! function which has the `node_comp_func` interface
@@ -854,18 +801,4 @@ module flinkedlist__node
         if(self%n_changes_/=n_changes) &
             write(self%warning_output_unit,'("APPLY WARNING :: the list was changed by `applyproc`")')
     end subroutine
-end module
-
-module m_linkedlist
-    !! deprecated: true
-    !!
-    !! old names of the types in `flinkedlist__node`. Use the module `flinkedlist` instead.
-    !!
-    !! `list_t` is `node_list_t`. It is not another type but only another name, so that a list can be passed between
-    !! programs which use the old name and the new name.
-    ! deprecated: delete this module in version 2.0, and rename this file to `flinkedlist__node.f90`. Until then the
-    ! file has the old name, since it may be compiled without fpm.
-    use flinkedlist__node, list_t => node_list_t
-    implicit none
-    public
 end module

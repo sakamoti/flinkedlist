@@ -175,23 +175,6 @@ module flinkedlist__any
         !! make an array of pointers to the elements (function)
       procedure,non_overridable,nopass,public :: show => node_show
         !! show one specified element (subroutine)
-      ! old names, which are kept for compatibility. `deprecated: true` is shown as a label by ford
-      procedure,non_overridable,public :: append    => list_append
-        !! deprecated: true
-        !!
-        !! use `push_front`, or `insert_after` instead of `addloc` (subroutine)
-      procedure,non_overridable,public :: delete    => node_delete
-        !! deprecated: true
-        !!
-        !! use `erase` (subroutine)
-      procedure,non_overridable,public :: delall    => list_delall
-        !! deprecated: true
-        !!
-        !! use `clear` (subroutine,impure elemental)
-      procedure,non_overridable,public :: count     => list_count_node
-        !! deprecated: true
-        !!
-        !! use `size` (function,pure elemental)
       procedure,non_overridable,private :: copy      => list_copy
         !! procedure for the user defined assignment
       generic :: assignment(=) => copy
@@ -205,16 +188,6 @@ module flinkedlist__any
       class(*),intent(in) :: two !! element 2 to compare
       class(*),intent(in),optional :: passdata !! additional data for the comparison
       logical :: is_less !! TRUE if `one` must be before `two`. FALSE if they are equal, to keep their order
-    end function
-    function list_sort_func(one,two,passdata)result(is_swap)
-      !! deprecated: true
-      !!
-      !! function interface to sort a list (`func` of `sort`). Its result has the opposite meaning
-      ! This is private. `m_unlimited_polymorphic_linkedlist` has the same interface for users
-      class(*),intent(in) :: one !! element 1 to compare
-      class(*),intent(in) :: two !! element 2 to compare
-      class(*),intent(in),optional :: passdata !! additional data for the comparison
-      logical :: is_swap !! TRUE if `two` should be before `one`. FALSE if they are equal, to keep their order
     end function
     function any_pred_func(obj,passdata)result(is_removed)
       !! function interface to choose the elements which `remove_if` deletes
@@ -719,23 +692,6 @@ module flinkedlist__any
       endif
     end function
     !--------------------------------
-    subroutine list_append(self,obj,addloc)
-      !! deprecated: true
-      !!
-      !! add a copy of `obj` to the head of the list, or after the element which `addloc` points to
-      !!
-      !! This name is not used any more, since `append` of `node_list_t` adds a node to the tail. Use `push_front`, or
-      !! `insert_after` instead of `addloc`.
-      class(any_list_t),intent(inout),target :: self  !! list
-      class(*),intent(in) :: obj  !! data to append
-      type(any_iterator_t),intent(inout),optional :: addloc !! `obj` is added after this element
-      if(present(addloc))then
-        call list_insert_at(self,addloc,obj,.true.)
-      else
-        call list_push_front(self,obj)
-      endif
-    end subroutine
-    !--------------------------------
     subroutine list_insert_at(self,loc,obj,is_after)
       !! add a copy of `obj` after or before the element which `loc` points to
       class(any_list_t),intent(inout),target :: self
@@ -1096,51 +1052,36 @@ module flinkedlist__any
       call list_remove_all(copied)
     end subroutine
     !--------------------------------
-    recursive subroutine list_sort(self,func,passdata,comp)
+    recursive subroutine list_sort(self,passdata,comp)
       !! sort the elements (merge sort). The order of two elements is kept if they are equal.
       !!
       !! Use it with the keyword of the argument, such as `call list%sort(comp=is_less)`. `comp(one,two)` is TRUE if
       !! `one` must be before `two`, like the comparison function of `std::list` of C++.
       !!
-      !! `func` is deprecated. `func(one,two)` is TRUE if `two` must be before `one`, which is the opposite of `comp`.
-      !! It is the first argument, so that existing programs which call `list%sort(func)` work as before.
-      !!
-      !! The function must give the order of any two elements, since not all pairs are compared. If the list has
+      !! `comp` must give the order of any two elements, since not all pairs are compared. If the list has
       !! data of several types, decide also the order between the types, for example numbers before strings.
       !!
       !! Only the data is moved. An operator stays at the same position in the list, so that it points to
       !! another element after the sort.
       !!
-      !! The function must not add elements to this list or delete them. If it does, an error is shown and the
+      !! `comp` must not add elements to this list or delete them. If it does, an error is shown and the
       !! elements are not sorted.
+      ! `comp` is not the first argument, so that a call without the keyword is an error. `sort` of version 1
+      ! took a function with the opposite meaning without the keyword.
       class(any_list_t),intent(inout),target :: self
-      procedure(list_sort_func),optional :: func !! **deprecated**. function which has the interface
-        !! `list_sort_func` of `m_unlimited_polymorphic_linkedlist`
-      class(*),intent(in),optional :: passdata !! additional parameter
-      procedure(any_comp_func),optional :: comp !! function which has the `any_comp_func` interface
-        ! It is optional only for the deprecated `func`. Without `func`, the arguments are the same as those of
-        ! `sort` of `node_list_t`, `(self,passdata,comp)`. Keep `comp` after `passdata`, so that an old call
-        ! `list%sort(func)` is an error and does not sort the list in the opposite order.
+      class(*),intent(in),optional :: passdata !! additional data given to `comp`
+      procedure(any_comp_func) :: comp !! function which has the `any_comp_func` interface
       type(obj_pointer_type),allocatable :: objs(:),work(:)
       type(node),pointer :: inode
       integer(int64) :: version
       integer :: num,i
       logical :: is_changed
-      if(present(comp).eqv.present(func))then
-        write(error_unit,'("ERROR: `sort` needs the function `comp` (or the deprecated `func`)")')
-        write(error_unit,'("ERROR: fail to sort the list")')
-        return
-      endif
       if(self%num<=1)return
       num=self%num
       version=self%list_version_
       call list_get_objects(self,objs)
       allocate(work(num/2))
-      if(present(comp))then
-        call sort_objects(self,num,version,objs,work,comp,.true.,is_changed,passdata)
-      else
-        call sort_objects(self,num,version,objs,work,func,.false.,is_changed,passdata)
-      endif
+      call sort_objects(self,num,version,objs,work,comp,is_changed,passdata)
       if(is_changed)then
         ! the elements still have their own data here, so that the list can be used as it is
         write(error_unit,'("ERROR: the list was changed by the function given to `sort`")')
@@ -1155,33 +1096,28 @@ module flinkedlist__any
       self%list_n_sorts_=self%list_n_sorts_+1
     end subroutine
     !--------------------------------
-    recursive subroutine sort_objects(list,num,version,objs,work,func,is_comp,is_changed,passdata)
+    recursive subroutine sort_objects(list,num,version,objs,work,comp,is_changed,passdata)
       !* sort an array of pointers by merge sort
       !
-      !  It stops when `func` changed the list, since the pointers may point to deallocated data.
+      !  It stops when `comp` changed the list, since the pointers may point to deallocated data.
       class(any_list_t),intent(in),target :: list !! list which has the data
       integer,intent(in) :: num !! number of elements in the list before the sort
       integer(int64),intent(in) :: version !! `list_version_` before the sort
       type(obj_pointer_type),intent(inout) :: objs(:)
       type(obj_pointer_type),intent(inout) :: work(:) !! work area, which needs a half size of `objs`
-      procedure(list_sort_func) :: func !! `func` or `comp` of `sort`
-      logical,intent(in) :: is_comp !! TRUE if `func` is `comp` of `sort`, FALSE if it is the deprecated `func`
-      logical,intent(out) :: is_changed !! TRUE if `func` changed the list. `objs` is not sorted then
+      procedure(any_comp_func) :: comp
+      logical,intent(out) :: is_changed !! TRUE if `comp` changed the list. `objs` is not sorted then
       class(*),intent(in),optional :: passdata
       integer :: half,left,right,i
       logical :: is_swap
       is_changed=.false.
       half=size(objs)/2
       if(half==0)return
-      call sort_objects(list,num,version,objs(:half),work,func,is_comp,is_changed,passdata)
+      call sort_objects(list,num,version,objs(:half),work,comp,is_changed,passdata)
       if(is_changed)return
-      call sort_objects(list,num,version,objs(half+1:),work,func,is_comp,is_changed,passdata)
+      call sort_objects(list,num,version,objs(half+1:),work,comp,is_changed,passdata)
       if(is_changed)return
-      if(is_comp)then
-        is_swap=func(objs(half+1)%obj,objs(half)%obj,passdata)
-      else
-        is_swap=func(objs(half)%obj,objs(half+1)%obj,passdata)
-      endif
+      is_swap=comp(objs(half+1)%obj,objs(half)%obj,passdata)
       is_changed=list%num/=num.or.list%list_version_/=version
       ! nothing to do if the two halves are already in the correct order
       if(is_changed.or..not.is_swap)return
@@ -1194,11 +1130,7 @@ module flinkedlist__any
       do i=1,size(objs)
         if(left>half)exit ! the rest of the right half is already in place
         if(right<=size(objs))then
-          if(is_comp)then
-            is_swap=func(objs(right)%obj,work(left)%obj,passdata)
-          else
-            is_swap=func(work(left)%obj,objs(right)%obj,passdata)
-          endif
+          is_swap=comp(objs(right)%obj,work(left)%obj,passdata)
           is_changed=list%num/=num.or.list%list_version_/=version
           if(is_changed)return
           if(is_swap)then
@@ -1430,37 +1362,4 @@ module flinkedlist__any
       end select
       is_shown=.false.
     end subroutine
-end module
-
-module m_unlimited_polymorphic_linkedlist
-  !! deprecated: true
-  !!
-  !! old names of the types and procedures in `flinkedlist__any`. Use the module `flinkedlist` instead.
-  !!
-  !! `list_type` is `any_list_t`, and `node_operator_type` is `any_iterator_t`. They are not other types but only other
-  !! names, so that a list can be passed between programs which use the old names and the new names.
-  ! deprecated: delete this module in version 2.0, and rename this file to `flinkedlist__any.f90`. Until then the file
-  ! has the old name, since it may be compiled without fpm.
-  use flinkedlist__any, &
-    list_type => any_list_t, &
-    node_operator_type => any_iterator_t, &
-    list_comp_func => any_comp_func, &
-    list_pred_func => any_pred_func, &
-    list_apply_proc => any_apply_proc, &
-    obj_show => any_show, &
-    obj_show_proc => any_show_proc
-  implicit none
-  public
-
-  abstract interface
-    function list_sort_func(one,two,passdata)result(is_swap)
-      !! deprecated: true
-      !!
-      !! function interface to sort a list (`func` of `sort`). Its result has the opposite meaning of `list_comp_func`
-      class(*),intent(in) :: one !! element 1 to compare
-      class(*),intent(in) :: two !! element 2 to compare
-      class(*),intent(in),optional :: passdata !! additional data for the comparison
-      logical :: is_swap !! TRUE if `two` should be before `one`. FALSE if they are equal, to keep their order
-    end function
-  end interface
 end module

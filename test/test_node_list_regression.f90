@@ -56,7 +56,7 @@ module linkedlist_regression_types
     integer :: n_compared = 0
     type(node_list_t),pointer :: changed_list => null() !! list which is changed by the procedures for `sort` and `apply`
     integer :: n_finalized = 0
-    integer(int64) :: n_entries = 0
+    integer(int64) :: n_nodes = 0
 
   contains
     function i32node_factory(idx) result(node)
@@ -74,12 +74,12 @@ module linkedlist_regression_types
 
     recursive subroutine remover_final(self)
         type(remover_t),intent(inout) :: self
-        if(associated(self%other)) call self%other%remove(1)
+        if(associated(self%other)) call self%other%erase(1)
     end subroutine
 
     recursive subroutine watcher_final(self)
         type(watcher_t),intent(inout) :: self
-        if(associated(self%list)) n_entries = self%list%entries()
+        if(associated(self%list)) n_nodes = self%list%size()
     end subroutine
 
     recursive subroutine getter_final(self)
@@ -87,10 +87,10 @@ module linkedlist_regression_types
         type(node_list_t) :: list
         class(node_t),allocatable :: node
         if(.not.self%is_active) return
-        call list%append(page_t())
-        call list%set_current_node_to_head()
-        call list%get_nodeclass(1, node)
-        call list%get_current_nodeclass(node)
+        call list%push_back(page_t())
+        call list%head()
+        call list%get_alloc(1, node)
+        call list%get_alloc(node)
         call list%clear()
     end subroutine
 
@@ -194,45 +194,45 @@ module linkedlist_regression_types
     end subroutine
 end module
 
-program test_m_linkedlist_regression
+program test_node_list_regression
     !! Regression tests for `node_list_t`. Stops with a non-zero status on failure.
     use flinkedlist
     use linkedlist_regression_types
     use iso_fortran_env
     implicit none
 
-    call extend_nonempty_with_nonempty()
-    call extend_empty_with_nonempty()
-    call extend_with_empty()
-    call modify_after_extend()
-    call append_copied_node()
+    call splice_nonempty_with_nonempty()
+    call splice_empty_with_nonempty()
+    call splice_with_empty()
+    call modify_after_splice()
+    call push_back_copied_node()
     call assign_whole_node()
     call assign_node_to_variable()
     call assign_node_array()
-    call extend_by_itself()
+    call splice_by_itself()
     call assign_list()
     call assign_list_array()
     call use_component_named_link()
     call clear_tree()
     call pop_nodes()
-    call remove_current_node()
+    call erase_index_of_current_node()
     call get_out_of_range()
     call status_without_current_node()
     call insert_out_of_range()
-    call remove_out_of_range()
+    call erase_out_of_range()
     call insert_copied_node_at_head()
     call clear_current_node()
-    call extend_with_current_node()
-    call check_status_of_before()
+    call splice_with_current_node()
+    call check_status_of_prev()
     call get_copy_of_current_node()
-    call remove_in_finalizer()
+    call erase_in_finalizer()
     call assign_element_to_whole_array()
     call change_node_by_assignment()
     call use_list_in_finalizer()
     call get_copy_in_finalizer()
     call get_copy_from_inner_list(.true.)
     call get_copy_from_inner_list(.false.)
-    call remove_current_node_in_finalizer()
+    call erase_current_node_during_copy()
     call push_and_erase()
     call insert_at_current_node()
     call erase_current_node()
@@ -246,69 +246,69 @@ program test_m_linkedlist_regression
     call sort_with_change_of_list()
     call apply_to_nodes()
     call apply_to_inner_lists()
-    write(output_unit,*) "test_m_linkedlist_regression: all tests passed"
+    write(output_unit,*) "test_node_list_regression: all tests passed"
 
   contains
-    subroutine extend_nonempty_with_nonempty()
+    subroutine splice_nonempty_with_nonempty()
       type(node_list_t) :: list, other
       call fill(list, [1,2,3])
       call fill(other, [4,5,6])
-      call list%extend(other)
-      call check(list, [1,2,3,4,5,6], "extend: non-empty with non-empty")
-      call check(other, [integer ::], "extend: source list becomes empty")
+      call list%splice(other)
+      call check(list, [1,2,3,4,5,6], "splice: non-empty with non-empty")
+      call check(other, [integer ::], "splice: source list becomes empty")
       call list%clear()
-      call check(list, [integer ::], "extend: clear after extend")
+      call check(list, [integer ::], "splice: clear after splice")
     end subroutine
 
-    subroutine extend_empty_with_nonempty()
+    subroutine splice_empty_with_nonempty()
       type(node_list_t) :: list, other
       call fill(other, [1,2,3])
-      call list%extend(other)
-      call check(list, [1,2,3], "extend: empty with non-empty")
+      call list%splice(other)
+      call check(list, [1,2,3], "splice: empty with non-empty")
       call list%clear()
     end subroutine
 
-    subroutine extend_with_empty()
+    subroutine splice_with_empty()
       type(node_list_t) :: list, other
       call fill(list, [1,2,3])
-      call list%extend(other)
-      call check(list, [1,2,3], "extend: non-empty with empty")
+      call list%splice(other)
+      call check(list, [1,2,3], "splice: non-empty with empty")
       call list%clear()
     end subroutine
 
-    subroutine modify_after_extend()
+    subroutine modify_after_splice()
       !! operations which depend on the number of nodes and on the backward links
       type(node_list_t) :: list, other
       class(node_t), pointer :: node_ptr
       call fill(list, [1,2,3])
       call fill(other, [4,5,6])
-      call list%extend(other)
-      call list%remove(4)
-      call check(list, [1,2,3,5,6], "extend: remove the first joined node")
+      call list%splice(other)
+      call list%erase(4)
+      call check(list, [1,2,3,5,6], "splice: erase the first joined node")
       call list%insert(5, i32node_factory(7))
-      call check(list, [1,2,3,5,7,6], "extend: insert into the joined part")
-      call list%pop_tail(node_ptr)
+      call check(list, [1,2,3,5,7,6], "splice: insert into the joined part")
+      call list%pop_back(node_ptr)
       deallocate(node_ptr)
-      call check(list, [1,2,3,5,7], "extend: pop_tail")
+      call check(list, [1,2,3,5,7], "splice: pop_back")
       call list%clear()
     end subroutine
 
-    subroutine append_copied_node()
+    subroutine push_back_copied_node()
       !! a node copied out of a list must not bring the links of the original list
       type(node_list_t) :: list, other
       class(node_t), allocatable :: node
       integer :: i
       call fill(list, [1,2,3])
       do i=1,3
-        call list%get_nodeclass(i, node)
-        call other%append(node)
-        call check(other, [i], "append: copied node to an empty list")
+        call list%get_alloc(i, node)
+        call other%push_back(node)
+        call check(other, [i], "push_back: copied node to an empty list")
         call other%clear()
-        call check(list, [1,2,3], "append: original list is kept after clear")
+        call check(list, [1,2,3], "push_back: original list is kept after clear")
       end do
-      call list%get_nodeclass(2, node)
-      call list%append(node)
-      call check(list, [1,2,3,2], "append: copied node to a non-empty list")
+      call list%get_alloc(2, node)
+      call list%push_back(node)
+      call check(list, [1,2,3,2], "push_back: copied node to a non-empty list")
       call list%clear()
     end subroutine
 
@@ -329,9 +329,9 @@ program test_m_linkedlist_regression
       call check(list, [10,5,30,40], "assign node: function result")
       call copy_node_in_list(list, from=4, to=1)
       call check(list, [40,5,30,40], "assign node: node in the same list")
-      call list%remove(2)
+      call list%erase(2)
       call list%insert(1, i32node_factory(6))
-      call check(list, [6,40,30,40], "assign node: insert and remove after assignment")
+      call check(list, [6,40,30,40], "assign node: insert and erase after assignment")
       call list%clear()
     end subroutine
 
@@ -341,12 +341,12 @@ program test_m_linkedlist_regression
       type(i32node_t) :: node
       class(node_t), pointer :: node_ptr
       call fill(list, [1,2,3])
-      call list%get_nodeclass(2, node_ptr)
+      call list%get_ptr(2, node_ptr)
       select type(node_ptr)
       type is(i32node_t)
         node = node_ptr
       end select
-      call other%append(node)
+      call other%push_back(node)
       call list%clear()
       call check(other, [2], "assign node: variable copied from a list")
       call other%clear()
@@ -362,7 +362,7 @@ program test_m_linkedlist_regression
       nodes(2)%idx = 8
       copied = nodes
       do i=1,3
-        call list%append(copied(i))
+        call list%push_back(copied(i))
       end do
       call check(list, [7,8,7], "assign node: array")
       call list%clear()
@@ -373,7 +373,7 @@ program test_m_linkedlist_regression
       integer, intent(in) :: loc
       type(i32node_t), intent(in) :: node
       class(node_t), pointer :: node_ptr
-      call list%get_nodeclass(loc, node_ptr)
+      call list%get_ptr(loc, node_ptr)
       select type(node_ptr)
       type is(i32node_t)
         node_ptr = node
@@ -384,18 +384,18 @@ program test_m_linkedlist_regression
       class(node_list_t), intent(inout) :: list
       integer, intent(in) :: from, to
       class(node_t), pointer :: node_ptr
-      call list%get_nodeclass(from, node_ptr)
+      call list%get_ptr(from, node_ptr)
       select type(node_ptr)
       type is(i32node_t)
         call set_node(list, to, node_ptr)
       end select
     end subroutine
 
-    subroutine extend_by_itself()
+    subroutine splice_by_itself()
       type(node_list_t) :: list
       call fill(list, [1,2,3])
-      call list%extend(list)
-      call check(list, [1,2,3], "extend: by itself")
+      call list%splice(list)
+      call check(list, [1,2,3], "splice: by itself")
       call list%clear()
     end subroutine
 
@@ -405,8 +405,8 @@ program test_m_linkedlist_regression
       call fill(other, [7,8])
       other = list
       call check(other, [1,2,3], "assignment: copied list")
-      call other%append(i32node_factory(4))
-      call list%remove(1)
+      call other%push_back(i32node_factory(4))
+      call list%erase(1)
       call check(list, [2,3], "assignment: original list is independent")
       call check(other, [1,2,3,4], "assignment: copied list is independent")
       list = list
@@ -423,7 +423,7 @@ program test_m_linkedlist_regression
       call fill(lists(1), [1,2,3])
       call fill(others(2), [9])
       others = lists
-      call others(1)%append(i32node_factory(4))
+      call others(1)%push_back(i32node_factory(4))
       call check(lists(1), [1,2,3], "assignment: original array is independent")
       call check(others(1), [1,2,3,4], "assignment: copied array")
       call check(others(2), [integer ::], "assignment: empty list in an array")
@@ -441,9 +441,9 @@ program test_m_linkedlist_regression
       class(node_t), pointer :: node_ptr
       page%link = "page1"
       page%unlink = 1
-      call list%append(page)
-      call list%append(page)
-      call list%get_nodeclass(2, node_ptr)
+      call list%push_back(page)
+      call list%push_back(page)
+      call list%get_ptr(2, node_ptr)
       select type(node_ptr)
       type is(page_t)
         if(node_ptr%link /= "page1") call fail("names: component named link")
@@ -461,17 +461,17 @@ program test_m_linkedlist_regression
       integer :: i
       n_finalized = 0
       do i=1,2
-        ! append a node with an empty list first, since `append` does not copy the inner list
-        call list%append(tree)
-        call list%get_nodeclass(i, node_ptr)
+        ! add a node with an empty list first, since `push_back` does not copy the inner list
+        call list%push_back(tree)
+        call list%get_ptr(i, node_ptr)
         select type(node_ptr)
         type is(tree_t)
-          call node_ptr%children%append(tree)
-          call node_ptr%children%append(tree)
+          call node_ptr%children%push_back(tree)
+          call node_ptr%children%push_back(tree)
         end select
       end do
-      call list%remove(1)
-      if(n_finalized /= 3) call fail("tree: remove")
+      call list%erase(1)
+      if(n_finalized /= 3) call fail("tree: erase")
       call list%clear()
       if(n_finalized /= 6) call fail("tree: clear")
     end subroutine
@@ -488,15 +488,15 @@ program test_m_linkedlist_regression
       call list%clear()
     end subroutine
 
-    subroutine remove_out_of_range()
+    subroutine erase_out_of_range()
       type(node_list_t) :: list
-      call list%remove(1)
-      call check(list, [integer ::], "remove: empty list")
+      call list%erase(1)
+      call check(list, [integer ::], "erase: empty list")
       call fill(list, [1,2])
-      call list%remove(0)
-      call check(list, [1,2], "remove: 0")
-      call list%remove(3)
-      call check(list, [1,2], "remove: n+1")
+      call list%erase(0)
+      call check(list, [1,2], "erase: 0")
+      call list%erase(3)
+      call check(list, [1,2], "erase: n+1")
       call list%clear()
     end subroutine
 
@@ -504,7 +504,7 @@ program test_m_linkedlist_regression
       type(node_list_t) :: list
       class(node_t), allocatable :: node
       call fill(list, [1,2,3])
-      call list%get_nodeclass(3, node)
+      call list%get_alloc(3, node)
       call list%insert(1, node)
       call check(list, [3,1,2,3], "insert: copied node at the head")
       call list%clear()
@@ -513,30 +513,30 @@ program test_m_linkedlist_regression
     subroutine clear_current_node()
       type(node_list_t) :: list
       call fill(list, [1,2,3])
-      call list%set_current_node_to_head()
+      call list%head()
       call list%clear()
       if(.not.list%is_current_node_null()) call fail("clear: current node must be null")
     end subroutine
 
-    subroutine extend_with_current_node()
+    subroutine splice_with_current_node()
       type(node_list_t) :: list, other
       call fill(list, [1])
       call fill(other, [2,3])
-      call other%set_current_node_to_head()
-      call list%extend(other)
-      if(.not.other%is_current_node_null()) call fail("extend: current node of the source must be null")
+      call other%head()
+      call list%splice(other)
+      if(.not.other%is_current_node_null()) call fail("splice: current node of the source must be null")
       call list%clear()
     end subroutine
 
-    subroutine check_status_of_before()
+    subroutine check_status_of_prev()
       type(node_list_t) :: list
       integer :: status
       call fill(list, [1,2])
-      call list%set_current_node_to_tail()
-      call list%before(status)
-      if(status /= 0) call fail("before: status of a normal move")
-      call list%before(status)
-      if(status == 0) call fail("before: status at the head")
+      call list%tail()
+      call list%prev(status)
+      if(status /= 0) call fail("prev: status of a normal move")
+      call list%prev(status)
+      if(status == 0) call fail("prev: status at the head")
       call list%clear()
     end subroutine
 
@@ -545,31 +545,31 @@ program test_m_linkedlist_regression
       class(node_t), allocatable, target :: node
       class(node_t), pointer :: ptr
       call fill(list, [1,2])
-      call list%set_current_node_to_tail()
-      call list%get_current_nodeclass(node)
+      call list%tail()
+      call list%get_alloc(node)
       if(.not.allocated(node)) call fail("get_current: allocatable")
       ptr => node
       if(node_value(ptr) /= 2) call fail("get_current: allocatable value")
       call list%next()
-      call list%get_current_nodeclass(node)
+      call list%get_alloc(node)
       if(allocated(node)) call fail("get_current: must not be allocated")
       call list%clear()
     end subroutine
 
-    subroutine remove_in_finalizer()
+    subroutine erase_in_finalizer()
       type(node_list_t) :: list
       type(node_list_t), target :: other
       class(node_t), pointer :: ptr
       type(remover_t) :: node
       call fill(other, [1,2])
-      call list%append(node)
-      call list%get_nodeclass(1, ptr)
+      call list%push_back(node)
+      call list%get_ptr(1, ptr)
       select type(ptr)
       type is(remover_t)
         ptr%other => other
       end select
-      call list%remove(1)
-      call check(other, [2], "remove: in a finalizer")
+      call list%erase(1)
+      call check(other, [2], "erase: in a finalizer")
       call other%clear()
     end subroutine
 
@@ -592,7 +592,7 @@ program test_m_linkedlist_regression
       class(node_t), pointer :: node_ptr
       type(i32node_t) :: new_value
       call fill(list, [1,2,3,4])
-      call list%get_nodeclass(2, node_ptr)
+      call list%get_ptr(2, node_ptr)
       select type(node_ptr)
       type is(i32node_t)
         call make_node(new_value, 20)
@@ -615,16 +615,16 @@ program test_m_linkedlist_regression
       class(node_t), pointer :: node_ptr
       integer :: i
       do i=1,3
-        call list%append(node)
+        call list%push_back(node)
       end do
-      call list%get_nodeclass(2, node_ptr)
+      call list%get_ptr(2, node_ptr)
       select type(node_ptr)
       type is(watcher_t)
         node_ptr%list => list
       end select
-      n_entries = -1
+      n_nodes = -1
       call list%clear()
-      if(n_entries /= 0) call fail("clear: list in a finalizer")
+      if(n_nodes /= 0) call fail("clear: list in a finalizer")
     end subroutine
 
     subroutine get_copy_in_finalizer()
@@ -632,14 +632,14 @@ program test_m_linkedlist_regression
       type(node_list_t) :: list
       class(node_t), allocatable :: node
       call fill(list, [1])
-      call list%set_current_node_to_head()
+      call list%head()
       allocate(getter_t::node)
       call activate(node)
-      call list%get_nodeclass(1, node)
+      call list%get_alloc(1, node)
       deallocate(node)
       allocate(getter_t::node)
       call activate(node)
-      call list%get_current_nodeclass(node)
+      call list%get_alloc(node)
       call check(list, [1], "get: copy in a finalizer")
       call list%clear()
     end subroutine
@@ -651,22 +651,22 @@ program test_m_linkedlist_regression
       type(node_list_t), pointer :: inner
       class(node_t), pointer :: ptr
       class(node_t), allocatable, target :: node
-      call list%append(branch_t())
-      call list%get_nodeclass(1, ptr)
+      call list%push_back(branch_t())
+      call list%get_ptr(1, ptr)
       inner => children_of(ptr)
       call fill(inner, [1,2])
-      call list%get_nodeclass(1, node)
+      call list%get_alloc(1, node)
       ptr => node
       inner => children_of(ptr)
       if(is_current)then
-        call inner%set_current_node_to_tail()
-        call inner%get_current_nodeclass(node)
+        call inner%tail()
+        call inner%get_alloc(node)
       else
-        call inner%get_nodeclass(2, node)
+        call inner%get_alloc(2, node)
       end if
       ptr => node
       if(node_value(ptr) /= 2) call fail("get: copy from a list in the old value")
-      call list%get_nodeclass(1, ptr)
+      call list%get_ptr(1, ptr)
       inner => children_of(ptr)
       call check(inner, [1,2], "get: list after a copy from the old value")
       call inner%clear()
@@ -683,19 +683,19 @@ program test_m_linkedlist_regression
       end select
     end function
 
-    subroutine remove_current_node_in_finalizer()
+    subroutine erase_current_node_during_copy()
       !! the finalizer of the old value removes the node which is copied
       type(node_list_t), target :: list
       class(node_t), allocatable, target :: node
       class(node_t), pointer :: ptr
       call fill(list, [1,2])
-      call list%set_current_node_to_head()
+      call list%head()
       allocate(remover_t::node)
       select type(node)
       type is(remover_t)
         node%other => list
       end select
-      call list%get_current_nodeclass(node)
+      call list%get_alloc(node)
       ptr => node
       if(node_value(ptr) /= 1) call fail("get_current: node removed by a finalizer")
       call check(list, [2], "get_current: list after a finalizer")
@@ -714,21 +714,21 @@ program test_m_linkedlist_regression
       type(node_list_t) :: list
       class(node_t), pointer :: node_ptr
       call fill(list, [1,2,3])
-      call list%set_current_node_to_head()
-      call pop_and_check(list, .true., 1, "pop_head: 3 nodes")
-      if(current_value(list) /= 2) call fail("pop_head: current node must move to the next")
-      call pop_and_check(list, .false., 3, "pop_tail: 2 nodes")
-      if(current_value(list) /= 2) call fail("pop_tail: current node must be kept")
+      call list%head()
+      call pop_and_check(list, .true., 1, "pop_front: 3 nodes")
+      if(current_value(list) /= 2) call fail("pop_front: current node must move to the next")
+      call pop_and_check(list, .false., 3, "pop_back: 2 nodes")
+      if(current_value(list) /= 2) call fail("pop_back: current node must be kept")
       call check(list, [2], "pop: 1 node is left")
-      call list%set_current_node_to_tail()
-      call pop_and_check(list, .false., 2, "pop_tail: 1 node")
-      if(.not.list%is_current_node_null()) call fail("pop_tail: current node must be null")
+      call list%tail()
+      call pop_and_check(list, .false., 2, "pop_back: 1 node")
+      if(.not.list%is_current_node_null()) call fail("pop_back: current node must be null")
       call check(list, [integer ::], "pop: list becomes empty")
       ! node_ptr must not keep the previous value
       allocate(node_ptr, source=i32node_factory(9))
-      call replace_and_check_null(list, node_ptr, .true., "pop_head: empty list")
+      call replace_and_check_null(list, node_ptr, .true., "pop_front: empty list")
       allocate(node_ptr, source=i32node_factory(9))
-      call replace_and_check_null(list, node_ptr, .false., "pop_tail: empty list")
+      call replace_and_check_null(list, node_ptr, .false., "pop_back: empty list")
       call fill(list, [1,2])
       call check(list, [1,2], "pop: reuse the list after it became empty")
       call list%clear()
@@ -741,9 +741,9 @@ program test_m_linkedlist_regression
       character(len=*), intent(in) :: label
       class(node_t), pointer :: node_ptr
       if(is_head)then
-        call list%pop_head(node_ptr)
+        call list%pop_front(node_ptr)
       else
-        call list%pop_tail(node_ptr)
+        call list%pop_back(node_ptr)
       end if
       if(node_value(node_ptr) /= expected) call fail(label)
       deallocate(node_ptr)
@@ -757,28 +757,28 @@ program test_m_linkedlist_regression
       class(node_t), pointer :: previous
       previous => node_ptr
       if(is_head)then
-        call list%pop_head(node_ptr)
+        call list%pop_front(node_ptr)
       else
-        call list%pop_tail(node_ptr)
+        call list%pop_back(node_ptr)
       end if
       if(associated(node_ptr)) call fail(label)
       deallocate(previous)
     end subroutine
 
-    subroutine remove_current_node()
+    subroutine erase_index_of_current_node()
       type(node_list_t) :: list
       call fill(list, [1,2,3,4])
-      call list%set_current_node_to_head()
-      call list%remove(1)
-      if(current_value(list) /= 2) call fail("remove: head is the current node")
+      call list%head()
+      call list%erase(1)
+      if(current_value(list) /= 2) call fail("erase: head is the current node")
       call list%next()
-      call list%remove(2)
-      if(current_value(list) /= 4) call fail("remove: middle is the current node")
-      call list%remove(1)
-      if(current_value(list) /= 4) call fail("remove: another node is the current node")
-      call list%remove(1)
-      if(.not.list%is_current_node_null()) call fail("remove: tail is the current node")
-      call check(list, [integer ::], "remove: list becomes empty")
+      call list%erase(2)
+      if(current_value(list) /= 4) call fail("erase: middle is the current node")
+      call list%erase(1)
+      if(current_value(list) /= 4) call fail("erase: another node is the current node")
+      call list%erase(1)
+      if(.not.list%is_current_node_null()) call fail("erase: tail is the current node")
+      call check(list, [integer ::], "erase: list becomes empty")
     end subroutine
 
     subroutine get_out_of_range()
@@ -791,16 +791,16 @@ program test_m_linkedlist_regression
         if(i==4) call fill(list, [1,2,3]) ! the list is empty when i<=3
         if(allocated(node)) deallocate(node)
         allocate(node, source=i32node_factory(9))
-        call list%get_nodeclass(loc(i), node_ptr)
-        call list%get_nodeclass(loc(i), node)
-        if(associated(node_ptr)) call fail("get_nodeclass: pointer must be null")
-        if(allocated(node)) call fail("get_nodeclass: must not be allocated")
+        call list%get_ptr(loc(i), node_ptr)
+        call list%get_alloc(loc(i), node)
+        if(associated(node_ptr)) call fail("get: pointer must be null")
+        if(allocated(node)) call fail("get: must not be allocated")
       end do
-      call list%get_nodeclass(0, node_ptr)
-      if(associated(node_ptr)) call fail("get_nodeclass: 0 of a non-empty list")
+      call list%get_ptr(0, node_ptr)
+      if(associated(node_ptr)) call fail("get: 0 of a non-empty list")
       do i=1,3
-        call list%get_nodeclass(i, node_ptr)
-        if(node_value(node_ptr) /= i) call fail("get_nodeclass: in range")
+        call list%get_ptr(i, node_ptr)
+        if(node_value(node_ptr) /= i) call fail("get: in range")
       end do
       call list%clear()
     end subroutine
@@ -812,10 +812,10 @@ program test_m_linkedlist_regression
       call list%next(status)
       if(status == 0) call fail("next: status without current node")
       status = 0
-      call list%before(status)
-      if(status == 0) call fail("before: status without current node")
+      call list%prev(status)
+      if(status == 0) call fail("prev: status without current node")
       call fill(list, [1,2])
-      call list%set_current_node_to_head()
+      call list%head()
       call list%next(status)
       if(status /= 0) call fail("next: status of a normal move")
       call list%next(status)
@@ -1024,7 +1024,7 @@ program test_m_linkedlist_regression
       call list%pop_back(node_ptr)
       deallocate(node_ptr)
       call list%erase(1)
-      call check(list, [12,11,15,21,22,31], "sort: remove after the sort")
+      call check(list, [12,11,15,21,22,31], "sort: erase after the sort")
       do n=1,9
         call list%clear()
         call fill(list, [(10*i, i=n,1,-1)])
@@ -1106,7 +1106,7 @@ program test_m_linkedlist_regression
       integer, intent(in) :: values(:)
       integer :: i
       do i=1,size(values)
-        call list%append(i32node_factory(values(i)))
+        call list%push_back(i32node_factory(values(i)))
       end do
     end subroutine
 
@@ -1116,17 +1116,17 @@ program test_m_linkedlist_regression
       integer, intent(in) :: expected(:)
       character(len=*), intent(in) :: label
       integer :: i
-      if(list%entries() /= size(expected)) call fail(label//" (number of entries)")
-      call list%set_current_node_to_head()
+      if(list%size() /= size(expected)) call fail(label//" (number of nodes)")
+      call list%head()
       do i=1,size(expected)
         if(current_value(list) /= expected(i)) call fail(label//" (head to tail)")
         call list%next()
       end do
       if(.not.list%is_current_node_null()) call fail(label//" (too many nodes, head to tail)")
-      call list%set_current_node_to_tail()
+      call list%tail()
       do i=size(expected),1,-1
         if(current_value(list) /= expected(i)) call fail(label//" (tail to head)")
-        call list%before()
+        call list%prev()
       end do
       if(.not.list%is_current_node_null()) call fail(label//" (too many nodes, tail to head)")
     end subroutine
@@ -1135,7 +1135,7 @@ program test_m_linkedlist_regression
       !! value of the current node, or -huge(1) if there is no current node
       class(node_list_t), intent(inout) :: list
       class(node_t), pointer :: node_ptr
-      call list%get_current_nodeclass(node_ptr)
+      call list%get_ptr(node_ptr)
       current_value = node_value(node_ptr)
     end function
 

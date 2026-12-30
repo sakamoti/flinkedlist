@@ -299,7 +299,7 @@ module polymorphic_regression_types
 
 end module
 
-program test_m_unlimited_polymorphic_linkedlist_regression
+program test_any_list_regression
   !! Regression tests for `any_list_t`.
   !! Stops with a non-zero status on failure.
   use flinkedlist
@@ -373,7 +373,7 @@ program test_m_unlimited_polymorphic_linkedlist_regression
   call get_alloc_from_holder_in_same_variable()
   call append_in_finalizer_during_assignment()
   call assign_holder()
-  write(output_unit,*) "test_m_unlimited_polymorphic_linkedlist_regression: all tests passed"
+  write(output_unit,*) "test_any_list_regression: all tests passed"
 
   contains
     subroutine append_at_middle()

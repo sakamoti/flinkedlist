@@ -358,11 +358,11 @@ With `node_list_t`, `push_back` does not copy the children. Use `splice` to move
 ### More examples
 Please check these codes for more examples.
 - Usage of `any_list_t`
-    - `example/example_m_unlimited_polymorphic_linkedlist.f90`
+    - `example/example_any_list.f90`
     - `example/example_tree.f90`: a tree
 - Usage of `node_list_t`
-    - `example/example_m_linkedlist.f90`
-    - `example/m_linkedlist_node_definitioin.f90`
+    - `example/example_node_list.f90`
+    - `example/node_definition.f90`
 
 ## NOTES
 <!-- Indent inner items by 4 spaces in this file. ford shows this file, and it ignores 2 spaces. -->

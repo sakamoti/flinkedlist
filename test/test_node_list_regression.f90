@@ -194,7 +194,7 @@ module linkedlist_regression_types
     end subroutine
 end module
 
-program test_m_linkedlist_regression
+program test_node_list_regression
     !! Regression tests for `node_list_t`. Stops with a non-zero status on failure.
     use flinkedlist
     use linkedlist_regression_types
@@ -246,7 +246,7 @@ program test_m_linkedlist_regression
     call sort_with_change_of_list()
     call apply_to_nodes()
     call apply_to_inner_lists()
-    write(output_unit,*) "test_m_linkedlist_regression: all tests passed"
+    write(output_unit,*) "test_node_list_regression: all tests passed"
 
   contains
     subroutine extend_nonempty_with_nonempty()

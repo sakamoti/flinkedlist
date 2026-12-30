@@ -1,5 +1,12 @@
 # flinkedlist
 
+> **If your program was written for version 1**, it can not be compiled with version 2, since the old names such as `list_type`, `m_linkedlist` and `append` were removed.
+>
+> - To use your program as it is, specify `tag = "v1.1.0"` in your `fpm.toml`.
+> - To use version 2, see [Changes in version 2](#changes-in-version-2).
+>
+> In both cases, run `fpm clean --skip` once after you change the version.
+
 ## flinkedlist, Fortran Linked List modules
 
 - flinkedlist is a pure Fortran library providing simple linked lists.
@@ -72,8 +79,6 @@ The following arguments are outputs.
 - `splice` also changes its argument. `b` of `a%splice(b)` becomes empty.
 
 `next` at the tail is different. An operator stays at the tail, but `node_list_t` has no current node after that. `prev` at the head differs in the same way. A loop such as `do i=1,list%size()` works with both lists.
-
-If you used version 1, see [Changes in version 2](#changes-in-version-2).
 
 ## Build
 This repository is built using [fpm](https://fpm.fortran-lang.org/).

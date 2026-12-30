@@ -2,8 +2,6 @@ module flinkedlist__any
   !! list whose elements can be data of any type (`any_list_t`)
   !!
   !! Use the module `flinkedlist`, which has this module and `flinkedlist__node`.
-  ! Do not rename this file. fpm 0.8.0 does not remove the old object file from the library in the `build` folder, so
-  ! that a program built over version 1.1 would be linked with the old procedures of this module, and crash.
   use iso_fortran_env
   implicit none
   private

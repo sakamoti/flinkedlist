@@ -412,6 +412,12 @@ The old names of version 1 were removed. The operations are the same. A program 
 
 Version 1.1 has both the old names and the new names. If your program is large, use `tag = "v1.1.0"` first, and change the names little by little.
 
+Delete the old build before you build your program with version 2 for the first time. The source files were renamed, and fpm 0.8.0 leaves the old object files in the `build` folder, so that a program built over version 1.1 can crash.
+
+```bash
+fpm clean --skip
+```
+
 ### Modules and types
 | Module `m_unlimited_polymorphic_linkedlist` | Module `flinkedlist` |
 |---|---|
@@ -450,7 +456,7 @@ If your type extends a list, the name of its parent component also changes, such
 | `list%get_current_nodeclass(x)` | `list%get_ptr(x)` for a pointer, `list%get_alloc(x)` for an allocatable variable |
 | `list%get_nodeclass(index, x)` | `list%get_ptr(index, x)` for a pointer, `list%get_alloc(index, x)` for an allocatable variable |
 
-- The names of the source files did not change. If you compile them without fpm, `src/flinkedlist.f90` is also necessary, as the last one.
+- The source files have the names of the modules. If you compile them without fpm, use `src/flinkedlist__any.f90`, `src/flinkedlist__node.f90` and `src/flinkedlist.f90`, in this order.
 - `append` added an element to the head of `any_list_t`, but to the tail of `node_list_t`.
 - `func` and `comp` of `sort` have the opposite meanings. `func(one, two)` was `.true.` if the two elements must be swapped, and `comp(one, two)` is `.true.` if they are in the correct order. Exchange `one` and `two` in your function (such as `one > two` to `one < two`), and give it with `comp=`.
 - `showall` shows each element with its index, which is 1 for the head. In version 1.0, the numbers were in the opposite order.

@@ -96,8 +96,9 @@ fpm run --example "*"
 To use `flinkedlist` within your fpm project, add the following to your `fpm.toml` file:
 ```toml
 [dependencies]
-flinkedlist = {git = "https://github.com/sakamoti/flinkedlist.git"}
+flinkedlist = {git = "https://github.com/sakamoti/flinkedlist.git", tag = "v1.1.0"}
 ```
+Without `tag`, the newest code of the `main` branch is used. The [deprecated names](#old-names) will be removed there in version 2.0, so specify the tag if your program uses them.
 
 ## DOCUMENT (API)
 (Not yet fully prepared)
